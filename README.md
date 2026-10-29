@@ -154,7 +154,7 @@ While an agent terminal started from here is active, its toolbar gets buttons fo
 | `workspaceAgentSessions.claudeContextWindows` | current Claude models | Context window (tokens) per Claude model id prefix. Claude Code doesn't record it per turn; models not listed show `—` for context. |
 | `workspaceAgentSessions.claudeLimitsMaxAgeMinutes` | `60` | Claude limit readings older than this are shown with `~`. |
 | `workspaceAgentSessions.pollSeconds` | `60` | Fallback polling interval; file watching handles most updates. |
-| `workspaceAgentSessions.codexRestartAfterReload` | `ask` | Windows: after *Reload Window*, VS Code gives a Codex terminal back its mouse tracking but not the encoding Codex asked for, so moving the mouse over it types `[MC…` into Codex. Codex terminals started from here can be restarted on the same conversation (idle ones at once, busy ones when their turn ends): `ask` once per reload, `always`, or `never`. A Codex you typed into a shell yourself is never touched: exit it and run `codex resume` there. |
+| `workspaceAgentSessions.codexRestartAfterReload` | `always` | Windows: after *Reload Window*, VS Code gives a Codex terminal back its mouse tracking but not the encoding Codex asked for, so moving the mouse over it types `[MC…` into Codex. Codex terminals started from here are restarted on the same conversation (idle ones at once, busy ones when their turn ends; text typed into the Codex prompt itself is lost): `always`, `ask` once per reload, or `never`. A Codex you typed into a shell yourself is never touched: exit it and run `codex resume` there. |
 
 ## What it reads and changes
 

@@ -1029,7 +1029,7 @@ let revivedAsking = false;
 function repairRevivedCodex() {
   if (process.platform !== 'win32' || !revivedCodex.size || revivedAsking) return;
   const e = entries.get('codex');
-  const mode = vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('codexRestartAfterReload') ?? 'ask';
+  const mode = vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('codexRestartAfterReload') ?? 'always';
   for (const t of revivedCodex) if (t.exitStatus || !vscode.window.terminals.includes(t)) revivedCodex.delete(t);
   if (!e || mode === 'never' || revivedConsent === false) { revivedCodex.clear(); return; }
   const ours = [...revivedCodex].flatMap(t => {
@@ -1057,7 +1057,10 @@ function repairRevivedCodex() {
   for (const { t, s } of ours) {
     if (s.busy || s.waitingFor) continue;
     revivedCodex.delete(t);
-    void restartTerminal({ e, s }, vscode.window.activeTerminal !== t).then(() => reloadOpenOf(e));
+    void restartTerminal({ e, s }, vscode.window.activeTerminal !== t).then(() => {
+      vscode.window.setStatusBarMessage(`$(sync) Codex terminal "${s.title}" restarted after the reload (mouse fix)`, 6000);
+      return reloadOpenOf(e);
+    });
   }
 }
 

@@ -75,7 +75,7 @@ UI surfaces
   (`[MC#'[MC%…` in its prompt). Codex sets its modes only at startup; resize, focus events and Ctrl+T do not resend
   them (tried in QA), and an extension cannot write to a process terminal's screen. `repairRevivedCodex` restarts
   *our* revived Codex terminals on the same thread (`restartTerminal`, background unless active), only while idle,
-  after one consent per reload (`codexRestartAfterReload`: ask / always / never). Shell-hosted Codex is never touched.
+  by default without asking (`codexRestartAfterReload`: always / ask / never; the user asked for it to just happen). Shell-hosted Codex is never touched.
 - **Focus**: `refresh()` passes `ctx.focus` = the active terminal's session (`focusFor`: our terminals by id/pid/
   start time, any terminal by its shell-integration cwd). Providers pick it first, then fall back to the workspace
   rule. Claude matches by pid; Codex has none, so it matches by `startedAt` (`ownedThread`, see below).
