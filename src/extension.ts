@@ -1047,9 +1047,10 @@ function repairRevivedCodex() {
       'Restart', 'Always', 'Not now').then(async pick => {
       revivedAsking = false;
       revivedConsent = pick === 'Restart' || pick === 'Always';
-      if (pick === 'Always') await vscode.workspace.getConfiguration('workspaceAgentSessions')
-        .update('codexRestartAfterReload', 'always', vscode.ConfigurationTarget.Global);
+      // Restart first: saving the choice must not be what decides whether this reload's terminals get fixed.
       repairRevivedCodex();
+      if (pick === 'Always') await vscode.workspace.getConfiguration('workspaceAgentSessions')
+        .update('codexRestartAfterReload', 'always', vscode.ConfigurationTarget.Global).then(undefined, () => {});
     });
     return;
   }
