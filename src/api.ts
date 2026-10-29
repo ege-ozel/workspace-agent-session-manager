@@ -71,8 +71,18 @@ export type ChatItem =
   /** base64 without the "data:" prefix: `data` itself, or `load()` when the provider keeps pictures on disk. */
   | { kind: 'image'; mime: string; data?: string; load?(): Promise<string> };
 
+/**
+ * What the transcript records about the turn in progress, in file order (the Panel's live line).
+ * `tokens` count once per `key`: an agent may repeat one message's usage on several lines.
+ */
+export type TurnEvent =
+  | { start: number }
+  | { key: string; tokens: number }
+  | { step: string | undefined }
+  | { end: true };
+
 /** `next` is the byte offset to pass as `from` on the next read. */
-export interface TranscriptChunk { items: ChatItem[]; next: number }
+export interface TranscriptChunk { items: ChatItem[]; next: number; turn?: TurnEvent[] }
 
 /**
  * 'open': sessions currently in use (or recently active, if the agent has no such marker);

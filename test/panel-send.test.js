@@ -206,6 +206,20 @@ test('closing the resume-confirmation terminal restores held text and offers rec
   assert.ok(posts.some(m => m.type === 'rejected' && m.text === 'keep after close'));
 });
 
+test('slow first-run startup holds text until the user finishes native setup', async () => {
+  const { panel, s, posts, writes } = realState(fixture());
+  s.live = false;
+  panel.resumeAt = Date.now() - 11_000;
+  panel.queue.push('keep during onboarding');
+  panel.postState(false, s);
+  assert.equal(panel.resumeNeedsReady, true);
+  assert.equal(posts.at(-1).resumeNeedsReady, true);
+  assert.match(posts.at(-1).connectionReason, /Finish setup/);
+  s.live = true;
+  assert.equal(await panel.trySend('keep during onboarding', false), 'held');
+  assert.deepEqual(writes, []);
+});
+
 test('busy agents hold new messages inside the panel queue', async () => {
   const { panel, s, writes } = fixture();
   s.busy = true;
@@ -233,6 +247,27 @@ test('Claude sends through Enter while busy instead of waiting for idle in the p
   await panel.send('next instruction');
   assert.deepEqual(writes, [['\x1b[200~next instruction\x1b[201~', false], ['\r', false]]);
   assert.equal(panel.queue.length, 0);
+});
+
+test('native paste waits beyond the burst window before submitting', async () => {
+  const { panel, writes } = fixture();
+  panel.p.queueInput = '\t';
+  const sending = panel.trySend('one complete prompt', true);
+  await new Promise(r => setTimeout(r, 250));
+  assert.deepEqual(writes, [['\x1b[200~one complete prompt\x1b[201~', false]]);
+  assert.equal(await sending, 'sent');
+  assert.deepEqual(writes.at(-1), ['\r', false]);
+});
+
+test('native submission rechecks a turn that finishes during paste instead of leaving Tab in an idle composer', async () => {
+  const { panel, s, writes } = fixture();
+  panel.p.queueInput = '\t';
+  s.busy = true;
+  const sending = panel.trySend('follow up', true);
+  await new Promise(r => setTimeout(r, 20));
+  s.busy = false;
+  assert.equal(await sending, 'sent');
+  assert.deepEqual(writes.at(-1), ['\r', false]);
 });
 
 test('native queues still hold input while a terminal dialog is open', async () => {

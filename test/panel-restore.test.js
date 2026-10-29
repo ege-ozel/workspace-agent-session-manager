@@ -45,3 +45,20 @@ test('invalid or missing restored session data is not read as a transcript path'
   await serializer().deserializeWebviewPanel(panel, { session: { providerId: 'missing', id: 'A', file: 'untrusted-path' } });
   assert.match(panel.webview.html, /could not be restored/);
 });
+
+test('reopening restores a locally held message as unconfirmed without automatically queuing it', async () => {
+  const { api, ctx, panel, serializer } = setup();
+  const saved = [{ id: '0123456789abcdef', text: 'keep after panel close', status: 'held', after: 2 }];
+  const updates = [];
+  ctx.workspaceState = { get(key) { assert.equal(key, 'panelPending.test:A'); return saved; },
+    async update(...args) { updates.push(args); } };
+  const session = { id: 'A', title: 'Restored', file: path.resolve(__dirname, 'missing-folder', 'session.jsonl'), mtime: 0 };
+  const provider = { id: 'test', name: 'Test', readTranscript() {}, async listSessions() { return [session]; } };
+  api.registerPanelRestore(ctx, {}, () => provider);
+  await serializer().deserializeWebviewPanel(panel, { session: { providerId: 'test', id: 'A' } });
+  api.disposePanels();
+  assert.equal(updates[0][0], 'panelPending.test:A');
+  assert.equal(updates[0][1][0].status, 'unconfirmed');
+  assert.equal(updates[0][1][0].reason, 'reload');
+  assert.equal(updates[0][1][0].text, 'keep after panel close');
+});

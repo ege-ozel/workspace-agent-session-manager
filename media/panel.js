@@ -22,22 +22,25 @@
   const saved = vscode.getState() || {};
   if (typeof saved.draft === 'string') msg.value = saved.draft;
   const saveDraft = () => vscode.setState({ ...(vscode.getState() || {}), draft: msg.value });
-  let activityState = { text: '', since: undefined, label: 'working' };
+  let activityState = { text: '', since: undefined, label: 'working', turn: undefined };
   let canInterrupt = false;
   const elapsed = since => {
     const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000));
     return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s` : `${seconds}s`;
   };
+  const tokens = n => n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k tokens` : `${n} tokens`;
   const paintActivity = () => {
     const status = $('activity');
-    const { text, since, label } = activityState;
+    const { text, since, label, turn } = activityState;
     const duration = since ? ` (${elapsed(since)})` : '';
+    // Like the terminal's live line: elapsed · ↓ output tokens · what the agent is doing, as far as the transcript says.
+    const details = [since && elapsed(since), turn && turn.tokens > 0 && '↓ ' + tokens(turn.tokens), turn && typeof turn.step === 'string' && turn.step].filter(Boolean);
     status.hidden = !text;
-    status.textContent = text ? '● ' + text.replace(/[.…]+$/, '') + duration + '…' : '';
+    status.textContent = text ? '● ' + text.replace(/[.…]+$/, '') + (details.length ? ` (${details.join(' · ')})` : '') + '…' : '';
     const header = hd.querySelector('.busy');
     if (header) header.textContent = '● ' + label + duration + '…';
   };
-  const showActivity = (text, since, label = 'working') => { activityState = { text, since, label }; paintActivity(); };
+  const showActivity = (text, since, label = 'working', turn) => { activityState = { text, since, label, turn }; paintActivity(); };
   setInterval(paintActivity, 1000);
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -67,7 +70,7 @@
       status.append(el('span', null, d.status === 'agent' ? 'Sent to terminal · acceptance not yet confirmed' : d.status === 'unconfirmed'
         ? d.reason === 'disconnected' ? 'Terminal disconnected · delivery unconfirmed'
           : d.reason === 'timeout' ? 'No delivery confirmation · may still be in terminal input or agent queue'
-          : 'Delivery unconfirmed after reload' : 'Waiting to send'));
+          : 'Restored message · delivery unconfirmed' : 'Waiting to send'));
       const clipboard = el('button', null, 'Copy');
       clipboard.onclick = () => void copyText(d.text).then(() => {
         clipboard.textContent = 'Copied ✓';
@@ -438,7 +441,7 @@
   function onState(m) {
     commands = (m.commands || []).filter(c => typeof c.command === 'string' && typeof c.detail === 'string');
     paintCommands();
-    showActivity(m.activity || (m.busy ? 'Working…' : ''), m.busySince, m.busyLabel);
+    showActivity(m.activity || (m.busy ? 'Working…' : ''), m.busySince, m.busyLabel, m.turn);
     $('activity').classList.toggle('inactive', !m.busy);
     canInterrupt = !!m.canInterrupt;
     $('interrupt').hidden = !canInterrupt;

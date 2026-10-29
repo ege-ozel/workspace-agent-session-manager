@@ -15,8 +15,8 @@ export type ViewItem =
   | { i: number; kind: 'image'; ref: number; mime: string }
   | { i: number; kind: 'note'; title: string; text: string };
 
-/** Edits are shown as finished work (teal), the rest of the tool calls as plain ones (blue). */
-const DONE: Record<string, string> = { Edit: '✓ edited', MultiEdit: '✓ edited', NotebookEdit: '✓ edited', Write: '✓ written' };
+/** A tool call precedes permissions and execution; it cannot prove the edit succeeded. */
+const EDIT_REQUEST: Record<string, string> = { Edit: 'Edit (requested)', MultiEdit: 'MultiEdit (requested)', NotebookEdit: 'NotebookEdit (requested)', Write: 'Write (requested)' };
 
 const PASTED = /<pasted_content[^>]*>([\s\S]*?)<\/pasted_content>/g;
 
@@ -41,8 +41,8 @@ export function toView(items: ChatItem[], start: number): ViewItem[] {
     switch (it.kind) {
       case 'user': return { i, kind: 'user', html: userHtml(it.text) };
       case 'assistant': return { i, kind: 'assistant', html: renderMarkdown(it.text) };
-      case 'tool': return { i, kind: 'tool', name: DONE[it.name] ?? it.name, summary: it.summary,
-        ...(DONE[it.name] ? { done: true } : {}), ...(it.detail ? { detail: it.detail.slice(0, MAX_RESULT) } : {}),
+      case 'tool': return { i, kind: 'tool', name: EDIT_REQUEST[it.name] ?? it.name, summary: it.summary,
+        ...(it.detail ? { detail: it.detail.slice(0, MAX_RESULT) } : {}),
         ...(it.detail && it.detail.length > MAX_RESULT ? { more: it.detail.length - MAX_RESULT } : {}) };
       case 'toolResult': {
         const v: ViewItem = { i, kind: 'toolResult', text: it.text.slice(0, MAX_RESULT) };

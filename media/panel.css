@@ -150,6 +150,9 @@ pre code { background: none; padding: 0; }
 .run-label b { color: var(--teal-t); font-weight: 600; }
 .tool.done { border-left-color: var(--teal); color: var(--teal-t); }
 .tool.done b { color: var(--teal); }
+/* A tool call with details: the ▸ marker sits on the tool line, not on a line of its own above it. */
+details.tool-input > summary { display: flex; align-items: baseline; }
+details.tool-input > summary > .tool { flex: 1; min-width: 0; margin: 2px 0; overflow: hidden; text-overflow: ellipsis; }
 
 details.res, details.note { margin: 6px 0; font: calc(var(--text-size) - 2px)/1.5 var(--vscode-editor-font-family, Consolas, monospace); color: var(--dim); }
 details summary { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -37,10 +37,13 @@ test('user text is escaped', () => {
   assert.ok(!v.html.includes('<img'));
 });
 
-test('finished edits are marked done', () => {
-  const [a, b] = toView([{ kind: 'tool', name: 'Edit', summary: 'src/a.ts' }, { kind: 'tool', name: 'Read', summary: 'src/a.ts' }], 0);
-  assert.deepStrictEqual([a.name, a.done], ['✓ edited', true]);
-  assert.deepStrictEqual([b.name, b.done], ['Read', undefined]);
+test('requested edits never claim completion before permission or a result', () => {
+  for (const name of ['Edit', 'MultiEdit', 'NotebookEdit', 'Write']) {
+    const [v] = toView([{ kind: 'tool', name, summary: 'src/a.ts' }], 0);
+    assert.strictEqual(v.name, name + ' (requested)');
+    assert.strictEqual(v.done, undefined);
+  }
+  assert.strictEqual(toView([{ kind: 'tool', name: 'Read', summary: 'src/a.ts' }], 0)[0].name, 'Read');
 });
 
 test('a huge tool result is cut', () => {

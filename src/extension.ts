@@ -129,6 +129,13 @@ function reloadOpenOf(e: Entry): Promise<void> {
       updatePanels();
       resolveLaunched();
       adoptTerminals();
+      if (e.p.id === 'codex') {
+        // A revived terminal that is not ours by now (a shell, or no saved record) never will be: forget it.
+        if (process.platform === 'win32' && revivedCodex.size) void recoverCodexTerminals().then(() => {
+          for (const t of revivedCodex) if (launched.get(t)?.e.p.id !== 'codex' && termPids.has(t)) revivedCodex.delete(t);
+          repairRevivedCodex();
+        });
+      }
     });
 }
 
@@ -385,6 +392,7 @@ export function activate(ctx: vscode.ExtensionContext): Api {
     ...registerProjects(),
   );
   // Terminals that outlived a window reload, and their sessions, before any view asks.
+  for (const t of vscode.window.terminals) revivedCodex.add(t);
   void Promise.all(vscode.window.terminals.map(trackTerminal)).then(() => {
     const pids = new Set(termPids.values());
     for (const pid of savedTerminals.keys()) if (!pids.has(pid)) savedTerminals.delete(pid);
@@ -627,7 +635,7 @@ function usageHtml(): string {
  .s:hover .sl { opacity: 1; text-decoration: underline; }
  .s .bar { flex: 0 0 64px; }
  .s .p { flex: 0 0 34px; font-size: .9em; }
- .n { margin: 1px 0 0 60px; font-size: .85em; opacity: .55; }
+ .n { margin: 1px 0 0 60px; font-size: .85em; opacity: .55; overflow-wrap: anywhere; }
  .note { opacity: .8; }
  .m.stale .p { opacity: .5; }
  .empty { opacity: .6; padding: 8px 0; }
@@ -995,7 +1003,7 @@ async function panelWhenKnown({ t, info }: { t: vscode.Terminal; info: Launched 
 }
 
 /** Closes the terminal we started for a session and resumes it in a fresh one (clears a garbled terminal state). */
-async function restartTerminal(n: PSession) {
+async function restartTerminal(n: Pick<PSession, 'e' | 's'>, background = false) {
   const t = terminalFor(n.s);
   if (!t) return;
   const closed = new Promise<void>(done => {
@@ -1005,7 +1013,51 @@ async function restartTerminal(n: PSession) {
   t.dispose();
   await closed;
   await new Promise(r => setTimeout(r, 500)); // let the agent release its session before resuming
-  launch(n.e, n.s.cwd, n.s);
+  launch(n.e, n.s.cwd, n.s, undefined, background);
+}
+
+/**
+ * After a window reload VS Code gives a terminal back its mouse tracking but not the SGR encoding Codex asked for,
+ * so on Windows every mouse move over a revived Codex terminal reaches its prompt as text ("[MC#'[MC%…": ConPTY
+ * does not parse the old encoding). Codex sets its terminal modes only when it starts, so the one fix is to start
+ * it again on the same conversation. Only our own terminals, only while idle (busy ones wait for the next listing),
+ * and only after the user agreed once (`codexRestartAfterReload`).
+ */
+const revivedCodex = new Set<vscode.Terminal>();
+let revivedConsent: boolean | undefined;
+let revivedAsking = false;
+function repairRevivedCodex() {
+  if (process.platform !== 'win32' || !revivedCodex.size || revivedAsking) return;
+  const e = entries.get('codex');
+  const mode = vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('codexRestartAfterReload') ?? 'ask';
+  for (const t of revivedCodex) if (t.exitStatus || !vscode.window.terminals.includes(t)) revivedCodex.delete(t);
+  if (!e || mode === 'never' || revivedConsent === false) { revivedCodex.clear(); return; }
+  const ours = [...revivedCodex].flatMap(t => {
+    const i = launched.get(t);
+    const s = i?.e === e && i.sessionId ? e.open?.find(s => s.id === i.sessionId) : undefined;
+    return s?.live ? [{ t, s }] : [];
+  });
+  if (!ours.length) return;
+  if (mode !== 'always' && revivedConsent === undefined) {
+    revivedAsking = true;
+    void vscode.window.showInformationMessage(
+      `${ours.length} Codex terminal(s) came back from the window reload. VS Code does not restore their mouse mode, so `
+      + 'moving the mouse over them types "[MC…" into Codex. Restart them on the same conversation? Idle ones restart '
+      + 'now, busy ones once their turn ends; text typed into the Codex prompt itself is not kept.',
+      'Restart', 'Always', 'Not now').then(async pick => {
+      revivedAsking = false;
+      revivedConsent = pick === 'Restart' || pick === 'Always';
+      if (pick === 'Always') await vscode.workspace.getConfiguration('workspaceAgentSessions')
+        .update('codexRestartAfterReload', 'always', vscode.ConfigurationTarget.Global);
+      repairRevivedCodex();
+    });
+    return;
+  }
+  for (const { t, s } of ours) {
+    if (s.busy || s.waitingFor) continue;
+    revivedCodex.delete(t);
+    void restartTerminal({ e, s }, vscode.window.activeTerminal !== t).then(() => reloadOpenOf(e));
+  }
 }
 
 /** Files picked in a step stay with the flow; the button is on every step so it is not hidden behind one. */

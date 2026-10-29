@@ -42,6 +42,19 @@ test('bookkeeping skipped', () => {
   for (const s of ['Reading a file', 'mine', 'noise', 'local-command-caveat', 'hmm']) assert.ok(!texts.includes(s), s);
 });
 
+test('recorded Claude turn duration shows completion even on a meta system record', () => {
+  const timestamp = '2026-10-29T16:25:42.618Z';
+  const [item] = claudeItems([JSON.stringify({ type: 'system', subtype: 'turn_duration', durationMs: 7675, timestamp, isMeta: true })]);
+  assert.deepStrictEqual(item, { kind: 'note', title: 'Worked for 8s · ' + new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), text: '' });
+  assert.ok(claudeItems([JSON.stringify({ type: 'system', subtype: 'turn_duration', durationMs: 124000 })])[0].title.startsWith('Worked for 2m 4s'));
+});
+
+test('invalid and sidechain duration records never claim completion of the main turn', () => {
+  const lines = [-1, null, '7000'].map(durationMs => JSON.stringify({ type: 'system', subtype: 'turn_duration', durationMs }));
+  lines.push(JSON.stringify({ type: 'system', subtype: 'turn_duration', durationMs: 7000, isSidechain: true }));
+  assert.deepStrictEqual(claudeItems(lines), []);
+});
+
 test('partial last line', async () => {
   const content = fs.readFileSync(FIXTURE, 'utf8').replace(/\r?\n$/, '');
   const f = tmp('partial.jsonl', content);

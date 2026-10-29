@@ -5,8 +5,8 @@ import {
   clampPct, remaining, toMs, parseJson, readJsonFile, mtime, listDir,
   scanBackward, readHead, grabString, inWorkspace, fallbackTitle, pidAlive, norm, appendJsonLine, StatCache, statOf,
 } from '../util';
-import { ChatItem, Focus, Provider, Snapshot, SessionEntry, SessionScope, TranscriptChunk } from '../api';
-import { lazyImage, readLines } from '../transcript';
+import { ChatItem, Focus, Provider, Snapshot, SessionEntry, SessionScope, TranscriptChunk, TurnEvent } from '../api';
+import { completedTurn, lastTurn, lazyImage, readLines, turnOf } from '../transcript';
 import { dataFile, dirOf, liveLimitsState } from './statusline';
 
 export const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -424,13 +424,24 @@ function userTextItems(text: string): ChatItem[] {
   return [{ kind: 'user', text: t }];
 }
 
+/**
+ * Bookkeeping lines that lead with their type (API request copies, titles, modes) are about a third of a long
+ * transcript's bytes. User, assistant and system lines lead with other keys, so these are skipped unparsed.
+ */
+const BOOKKEEPING = /^\{"type":"(?!user"|assistant"|system")/;
+
 /** Transcript lines → renderable items. Bookkeeping (titles, system lines, meta messages, thinking) is skipped. */
 export function claudeItems(lines: string[], at?: { file: string; offsets: number[] }): ChatItem[] {
   const out: ChatItem[] = [];
   for (let li = 0; li < lines.length; li++) {
+    if (BOOKKEEPING.test(lines[li])) continue;
     const j = parseJson(lines[li]);
     const image = imageMaker(at && { file: at.file, offset: at.offsets[li] });
     const role = j?.type;
+    if (role === 'system' && j.subtype === 'turn_duration') {
+      if (!j.isSidechain && typeof j.durationMs === 'number' && Number.isFinite(j.durationMs) && j.durationMs >= 0) out.push(completedTurn(j.durationMs, j.timestamp));
+      continue;
+    }
     if ((role !== 'user' && role !== 'assistant') || j.isMeta) continue;
     const content = j.message?.content;
     if (j.isCompactSummary) {
@@ -464,9 +475,39 @@ export function claudeItems(lines: string[], at?: { file: string; offsets: numbe
   return out;
 }
 
+/**
+ * The turn as recorded: a typed prompt starts it, every block line of a reply repeats that message's usage,
+ * the last block says what the agent did last (a tool result means it is back to working), `turn_duration` ends it.
+ */
+export const claudeTurn = (lines: string[]) => lastTurn(lines, claudeLineTurn);
+
+function claudeLineTurn(line: string): TurnEvent[] {
+  if (BOOKKEEPING.test(line)) return [];
+  const j = parseJson(line);
+  if (!j || j.isSidechain || j.isMeta) return [];
+  if (j.type === 'system' && j.subtype === 'turn_duration') return [{ end: true }];
+  const content = j.message?.content;
+  const blocks: any[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+  if (j.type === 'user') {
+    if (blocks.some(b => b?.type === 'tool_result')) return [{ step: undefined }];
+    if (j.isCompactSummary || !blocks.some(b => b?.type === 'text' && typeof b.text === 'string' && userTextItems(b.text).some(i => i.kind === 'user'))) return [];
+    const at = toMs(j.timestamp);
+    return at === undefined ? [] : [{ start: at }];
+  }
+  if (j.type !== 'assistant') return [];
+  const out: TurnEvent[] = [];
+  const n = j.message?.usage?.output_tokens;
+  if (typeof n === 'number' && Number.isFinite(n) && typeof j.message.id === 'string') out.push({ key: j.message.id, tokens: n });
+  const last = blocks[blocks.length - 1];
+  if (last?.type === 'thinking' || last?.type === 'redacted_thinking') out.push({ step: 'thinking' });
+  else if (last?.type === 'tool_use' && typeof last.name === 'string') out.push({ step: 'running ' + last.name });
+  else if (last?.type === 'text') out.push({ step: 'writing' });
+  return out;
+}
+
 export async function readClaudeTranscript(file: string, from = 0): Promise<TranscriptChunk> {
-  const { lines, offsets, next } = readLines(file, from);
-  return { items: claudeItems(lines, { file, offsets }), next };
+  const { lines, offsets, next } = readLines(file, from, BOOKKEEPING);
+  return { items: claudeItems(lines, { file, offsets }), next, ...turnOf(claudeTurn(lines)) };
 }
 
 /** The transcript path of a closed session, validated to be <base>/<project>/<id>.jsonl. */

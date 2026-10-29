@@ -7,6 +7,11 @@
 - Panel: reliable following near the bottom, shared result scrolling, code change markers, local slash suggestions, font controls, and compatible startup when media updates before the running Extension Host.
 - Projects: repo ordering, panel-aware focus and an explicit Panel/Terminal choice on every conversation open. Codex terminal mappings recover across reloads without guessing by title or folder.
 - Added a native-parity audit identifying which features require a live agent transport rather than transcript parsing.
+- Panel: the working line shows what the terminal shows: elapsed time, output tokens of the turn and the last recorded step (`● Working (42s · ↓ 1.2k tokens · running Bash)…`), for Claude and Codex.
+- Windows: Codex terminals revived by *Reload Window* typed mouse moves into Codex as `[MC…` (VS Code restores the mouse mode without its encoding). Terminals started from here can now be restarted on the same conversation; setting `codexRestartAfterReload` (`ask` / `always` / `never`).
+- Faster: opening a long Claude transcript skips the API-request copies it stores without decoding them (about a third of its bytes), and the live turn state is read backwards from the end only. A 134 MB transcript opens in ~0.35 s instead of ~0.85 s.
+- Fixed: a restored Panel of another extension's provider showed "could not be restored" when that provider registered after VS Code restored the tab. Tool rows with details showed their ▸ on a line of its own.
+- Panel: an edit or write request shows as *(requested)* until its result is recorded; held messages survive closing the panel; first-run setup screens hold the first message.
 
 ## 0.31.9
 

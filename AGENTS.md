@@ -70,6 +70,12 @@ UI surfaces
 - **Codex terminal recovery on Windows**: revived terminals can omit `shellPath` / `shellArgs`. `codexResumeProcesses`
   reads actual Codex process commands and `recoverCodexTerminals` requires both the terminal pid and an exact
   `resume <session-id>` match. Do not restore ownership by title or cwd: several sessions can share both.
+- **Codex mouse after a reload (Windows)**: the pty host restores a revived terminal's mouse *tracking* (1003) but not
+  its SGR *encoding* (1006), so xterm sends X10 reports (`ESC [ M` + 3 bytes) that ConPTY passes to Codex as text
+  (`[MC#'[MC%…` in its prompt). Codex sets its modes only at startup; resize, focus events and Ctrl+T do not resend
+  them (tried in QA), and an extension cannot write to a process terminal's screen. `repairRevivedCodex` restarts
+  *our* revived Codex terminals on the same thread (`restartTerminal`, background unless active), only while idle,
+  after one consent per reload (`codexRestartAfterReload`: ask / always / never). Shell-hosted Codex is never touched.
 - **Focus**: `refresh()` passes `ctx.focus` = the active terminal's session (`focusFor`: our terminals by id/pid/
   start time, any terminal by its shell-integration cwd). Providers pick it first, then fall back to the workspace
   rule. Claude matches by pid; Codex has none, so it matches by `startedAt` (`ownedThread`, see below).
@@ -115,6 +121,15 @@ UI surfaces
   results share the main vertical scroll; change markers beside it link to code blocks. Transcript watching coalesces
   writes in 300 ms batches rather than waiting for writing to stop (5 s fallback poll).
   Slash suggestions above the input come from `Provider.slashCommands`; no live agent menu API or plugin command discovery.
+- **Live working line**: `TranscriptChunk.turn` = `TurnEvent`s (start / tokens by key / step / end) from the provider
+  (`claudeTurn`, `codexTurn`); the panel folds them with `applyTurn` and sends `turn: { tokens, step }` while busy.
+  Claude repeats one message's `usage` on every block line (key = `message.id`); Codex writes `token_count` after each
+  request, sometimes twice (key = running total). A start or end resets, so `lastTurn` reads lines backwards and stops
+  there (no second full parse). Steps are what is on disk: Claude writes a reply's thinking/text blocks when the reply is
+  complete, so `thinking` appears late; `running <tool>` covers the long waits.
+- **Transcript read cost**: about a third of a long Claude transcript is `{"type":"api-request…` lines (request
+  copies); `readLines(file, from, skip)` drops them by their first bytes before decoding (`BOOKKEEPING` in claude.ts).
+  Keep that regex anchored to lines that *start* with `{"type":` and never match user / assistant / system lines.
 - **Ways into the Panel**: the Projects row button / menu (`openSessionPanel`), the terminal toolbar (`openActivePanel`),
   the palette's `openPanelPick` (open sessions, then ≤ 50 latest closed; `pickItems`), and "<agent> in terminal + Panel"
   in the new-session chain (`newSessionFlow` → `launch` → `panelWhenKnown`). That last one asks nothing new: it polls

@@ -7,7 +7,9 @@ import { ChatItem, Provider, SessionEntry, Snapshot } from '../api';
 import { terminalText, sendState } from './send';
 import { FIRST_BATCH, headerOf, toView } from './view-model';
 import { escapeHtml } from './markdown';
+import { waitFor } from './pick';
 import { acknowledge, checkDeliveries, Delivery, restoreDeliveries } from './delivery';
+import { applyTurn, turnTokens, TurnState } from '../transcript';
 
 export { FIRST_BATCH, toView } from './view-model';
 
@@ -39,13 +41,16 @@ const panels = new Map<string, SessionPanel>();
 const THEME_KEY = 'panelTheme';
 const THEMES = ['editor', 'dark', 'terminal'] as const;
 const FONT_KEY = 'panelFontSize';
+const PENDING_KEY = 'panelPending.';
 
 /** VS Code restores the editor groups and terminal visibility; reuse its panel without revealing it. */
 export function registerPanelRestore(ctx: vscode.ExtensionContext, host: PanelHost, provider: (id: string) => Provider | undefined): vscode.Disposable {
   return vscode.window.registerWebviewPanelSerializer('workspaceAgentSessions.sessionPanel', {
     async deserializeWebviewPanel(panel, state: { session?: { providerId?: unknown; id?: unknown }; pending?: unknown; resumeNeedsReady?: unknown } | undefined) {
       const ref = state?.session;
-      const p = typeof ref?.providerId === 'string' ? provider(ref.providerId) : undefined;
+      // Another extension's provider registers once that extension activates, which can be after this restore.
+      const id = typeof ref?.providerId === 'string' ? ref.providerId : undefined;
+      const p = id ? provider(id) ?? await waitFor(() => provider(id), { every: 250, timeout: 15_000 }) : undefined;
       if (p?.readTranscript && p.listSessions && typeof ref?.id === 'string') {
         try {
           // Resolve through the provider, never read a file path supplied by persisted webview state.
@@ -87,6 +92,7 @@ export function disposePanels(): void {
 class SessionPanel {
   private readonly panel: vscode.WebviewPanel;
   private items: ChatItem[] = [];
+  private turn: TurnState = { tokens: {} };
   private next = 0;
   /** Absolute index of the first item the webview has. */
   private shownFrom = 0;
@@ -100,6 +106,7 @@ class SessionPanel {
   /** Messages sent while the terminal shows a question, typed once it is answered. */
   private queue: string[] = [];
   private pending: Delivery[] = [];
+  private pendingSaved = '';
   private flushing = false;
   private typing = false;
   private awaitingReply?: { mtime: number; seenBusy: boolean };
@@ -120,7 +127,7 @@ class SessionPanel {
   constructor(private readonly key: string, private readonly host: PanelHost, private readonly p: Provider, s: SessionEntry, private readonly ctx: vscode.ExtensionContext, restored?: vscode.WebviewPanel, pending?: unknown, resumeNeedsReady = false) {
     this.restored = !!restored;
     this.resumeNeedsReady = resumeNeedsReady;
-    this.pending = restoreDeliveries(pending);
+    this.pending = restoreDeliveries(pending ?? ctx.workspaceState?.get(PENDING_KEY + key));
     this.session = s;
     const media = vscode.Uri.joinPath(ctx.extensionUri, 'media');
     this.panel = restored ?? vscode.window.createWebviewPanel('workspaceAgentSessions.sessionPanel', s.title, vscode.ViewColumn.Beside,
@@ -156,6 +163,7 @@ class SessionPanel {
 
   dispose() {
     if (this.disposed) return;
+    this.persistPending();
     this.disposed = true;
     this.host.focusSession?.(this.p.id, this.session.id, false);
     panels.delete(this.key);
@@ -208,6 +216,15 @@ const readyRetry = setInterval(() => {
 
   private post(m: unknown) { if (!this.disposed) void this.panel.webview.postMessage(m); }
 
+  private persistPending() {
+    const state = this.ctx?.workspaceState;
+    if (!state) return;
+    const value = JSON.stringify(this.pending);
+    if (value === this.pendingSaved) return;
+    this.pendingSaved = value;
+    void state.update(PENDING_KEY + this.key, this.pending.length ? this.pending : undefined).then(undefined, () => {});
+  }
+
   /** Our terminal on this session, or the one that was until the host reports it moved on or closed. */
   private terminal(): vscode.Terminal | undefined {
     const t = this.host.terminal(this.p.id, this.session.id) ?? this.bound;
@@ -224,17 +241,20 @@ const readyRetry = setInterval(() => {
     if (freshSession) this.waitingForReply(freshSession);
     this.session = freshSession ?? this.host.session(this.p.id, this.session.id) ?? this.session;
     const s = this.session;
-    this.busyAt = s.busy ? s.busySince ?? this.busyAt ?? Date.now() : undefined;
+    this.busyAt = s.busy ? s.busySince ?? this.turn?.since ?? this.busyAt ?? Date.now() : undefined;
     const { t, st } = this.sendStateOf(s);
     if (this.resumeNeedsReady && !t && (!this.restored || freshSession)) { this.resumeNeedsReady = false; this.resumeAt = 0; }
+    // First-run setup can precede the live record. Do not type automatically once startup needs user attention.
+    if (this.resumeAt && t && !s.live && Date.now() - this.resumeAt >= 10_000) this.resumeNeedsReady = true;
     if (this.queue.length && !st.canSend && !this.resumeAt && !this.typing && !this.flushing) this.rejectQueued();
     this.pending = checkDeliveries(this.pending, !!t && st.canSend);
+    this.persistPending();
     if (!t || !s.live) { this.awaitingReply = undefined; this.compactRequest = undefined; }
     const compacting = s.activity === 'compacting';
     const requestingCompact = !!this.compactRequest && (!!s.busy || Date.now() - this.compactRequest.at < 10_000);
     const resumable = !t && !!this.p.terminal;
     const connectionReason = this.resumeNeedsReady
-      ? 'Finish any resume or permission prompt in the terminal, then continue in the panel. Your messages stay here.'
+      ? 'Finish setup, resume or permission prompts in the terminal, then continue in the panel. Your messages stay here.'
       : !t ? s.live
         ? 'No terminal is connected to this panel. Connect an existing terminal or continue this conversation here.'
         : this.p.terminal ? 'Sending a message will reopen this conversation here.' : 'No terminal is connected to this panel.'
@@ -247,6 +267,7 @@ const readyRetry = setInterval(() => {
         : requestingCompact ? 'Context compaction requested…' : s.live && s.busy ? 'Working…'
         : this.pending.some(d => d.status === 'agent') ? 'Confirming delivery…' : this.queue.length ? 'Waiting to send…' : undefined,
       busyLabel: compacting ? 'compacting context' : requestingCompact ? 'compaction requested' : 'working',
+      turn: s.live && s.busy && !compacting && !s.waitingFor && this.turn?.since !== undefined ? { tokens: turnTokens(this.turn), step: this.turn.step } : undefined,
       busySince: compacting ? s.activitySince : requestingCompact ? this.compactRequest?.at : this.busyAt,
       session: { providerId: this.p.id, id: s.id },
       waitingFor: s.waitingFor, canSend: true, resumes: resumable,
@@ -298,8 +319,13 @@ const readyRetry = setInterval(() => {
       // Even one-line prompts must be a single paste event: a burst of ordinary key events can swallow submission.
       const command = /^\s*[/!]/.test(text);
       t.sendText(terminalText(text, !!this.p.queueInput && !command), false);
-      await new Promise(r => setTimeout(r, 150));
+      // Codex can treat Enter within its paste-burst window as a newline, even after a bracketed paste.
+      await new Promise(r => setTimeout(r, this.p.queueInput ? 500 : 150));
       if (this.disposed || this.host.terminalSessionId(t) !== this.session.id || t.exitStatus) return 'refused';
+      if (this.p.queueInput) {
+        try { fresh = await this.host.fresh(this.p.id, this.session.id); } catch { return 'refused'; }
+        if (this.disposed || this.host.terminalSessionId(t) !== this.session.id || t.exitStatus || !fresh?.live || fresh.waitingFor) return 'refused';
+      }
       // Use the normal submit key at idle; native queue keys are only needed for a running or unacknowledged turn.
       const queueKey = fresh?.busy || this.pending.some(d => d.status === 'agent') ? this.p.queueInput : undefined;
       t.sendText(command ? '\r' : queueKey ?? '\r', false);
@@ -457,7 +483,7 @@ const readyRetry = setInterval(() => {
         let size = 0;
         try { size = fs.statSync(this.session.file).size; } catch { /* no transcript yet */ }
         const replaced = size < this.next;
-        if (replaced) { this.items = []; this.next = 0; }
+        if (replaced) { this.items = []; this.next = 0; this.turn = { tokens: {} }; }
         const chunk = await this.p.readTranscript!(this.session.file, this.next);
         if (this.disposed) return;
         const start = this.items.length;
@@ -465,6 +491,7 @@ const readyRetry = setInterval(() => {
         this.pending = acknowledge(this.pending, chunk.items, start);
         if (chunk.items.some((it, i) => this.compactRequest && start + i >= this.compactRequest.after
           && it.kind === 'note' && it.title === 'Conversation compacted')) this.compactRequest = undefined;
+        this.turn = applyTurn(this.turn, chunk.turn);
         this.next = chunk.next;
         if (!this.ready) continue;
         if (replaced) this.sendBatch();

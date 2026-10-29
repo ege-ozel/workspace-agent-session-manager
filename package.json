@@ -755,6 +755,13 @@
           "minimum": 10,
           "description": "Fallback polling interval in seconds (file watching handles most updates)."
         },
+        "workspaceAgentSessions.codexRestartAfterReload": {
+          "type": "string",
+          "enum": ["ask", "always", "never"],
+          "enumDescriptions": ["Ask once per window reload", "Restart idle ones without asking", "Leave them as they are"],
+          "default": "ask",
+          "markdownDescription": "Windows: after a window reload, VS Code does not restore the mouse mode of a Codex terminal, so mouse moves are typed into Codex as text (`[MC…`). Restart Codex terminals started by this extension on the same conversation."
+        },
         "workspaceAgentSessions.revealActiveRepo": {
           "type": "boolean",
           "default": false,

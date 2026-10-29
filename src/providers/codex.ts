@@ -5,8 +5,8 @@ import * as path from 'path';
 import {
   remaining, toMs, parseJson, readJsonFile, mtime, listDir, scanBackward, readHead, grabString, inWorkspace, fallbackTitle, norm, appendJsonLine, StatCache, statOf,
 } from '../util';
-import { lazyImage, readLines } from '../transcript';
-import { ChatItem, Focus, LaunchChoices, LaunchModel, Provider, ProviderContext, Snapshot, SessionEntry, SessionScope, TranscriptChunk } from '../api';
+import { completedTurn, lastTurn, lazyImage, readLines, turnOf } from '../transcript';
+import { ChatItem, Focus, LaunchChoices, LaunchModel, Provider, ProviderContext, Snapshot, SessionEntry, SessionScope, TranscriptChunk, TurnEvent } from '../api';
 
 export const CODEX_DIR = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 export const SESSIONS_DIR = path.join(CODEX_DIR, 'sessions');
@@ -448,13 +448,7 @@ export function codexItems(lines: string[], at?: { file: string; offsets: number
         out.push({ kind: 'note', title: `Ran ${oneLine(command)}${status ? ` · ${status}` : ''}`,
           text: [command, typeof item.aggregated_output === 'string' ? item.aggregated_output : ''].filter(Boolean).join('\n\n') });
       } else if (p?.type === 'task_complete') {
-        const duration = typeof p.duration_ms === 'number' && Number.isFinite(p.duration_ms) && p.duration_ms >= 0
-          ? p.duration_ms : undefined;
-        const seconds = duration === undefined ? undefined : Math.round(duration / 1000);
-        const elapsed = seconds === undefined ? '' : seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
-        const at = toMs(p.completed_at) ?? toMs(j.timestamp);
-        const time = at === undefined ? '' : new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        out.push({ kind: 'note', title: [elapsed ? `Worked for ${elapsed}` : 'Turn completed', time].filter(Boolean).join(' · '), text: '' });
+        out.push(completedTurn(p.duration_ms, toMs(p.completed_at) ?? j.timestamp));
       }
       continue;
     }
@@ -487,9 +481,41 @@ export function codexItems(lines: string[], at?: { file: string; offsets: number
   return out;
 }
 
+/**
+ * The turn as recorded: `task_started` … `task_complete` / `turn_aborted` / a final answer. `token_count` is written
+ * after every request (sometimes twice): the running total is its key, `last_token_usage` what that request produced.
+ */
+export const codexTurn = (lines: string[]) => lastTurn(lines, codexLineTurn);
+
+/** The payload type sits near the start of a rollout line: only those lines are parsed. */
+const TURN_LINE = /"type":"(?:task_started|task_complete|turn_aborted|token_count|reasoning|function_call|custom_tool_call|function_call_output|custom_tool_call_output|message)"/;
+
+function codexLineTurn(line: string): TurnEvent[] {
+  if (!TURN_LINE.test(line.slice(0, 200))) return [];
+  const j = parseJson(line);
+  const p = j?.payload;
+  if (j?.type === 'event_msg') {
+    if (p?.type === 'task_started') {
+      const at = toMs(p.started_at) ?? toMs(j.timestamp);
+      return at === undefined ? [] : [{ start: at }];
+    }
+    if (p?.type === 'task_complete' || p?.type === 'turn_aborted') return [{ end: true }];
+    if (p?.type === 'token_count') {
+      const total = p.info?.total_token_usage?.total_tokens, n = p.info?.last_token_usage?.output_tokens;
+      return typeof total === 'number' && typeof n === 'number' && Number.isFinite(n) ? [{ key: String(total), tokens: n }] : [];
+    }
+  } else if (j?.type === 'response_item') {
+    if (p?.type === 'reasoning') return [{ step: 'thinking' }];
+    if ((p?.type === 'function_call' || p?.type === 'custom_tool_call') && typeof p.name === 'string') return [{ step: 'running ' + p.name }];
+    if (p?.type === 'function_call_output' || p?.type === 'custom_tool_call_output') return [{ step: undefined }];
+    if (p?.type === 'message' && p.role === 'assistant') return [p.phase === 'final_answer' ? { end: true } : { step: 'writing' }];
+  }
+  return [];
+}
+
 export async function readCodexTranscript(file: string, from = 0): Promise<TranscriptChunk> {
   const { lines, offsets, next } = readLines(file, from);
-  return { items: codexItems(lines, { file, offsets }), next };
+  return { items: codexItems(lines, { file, offsets }), next, ...turnOf(codexTurn(lines)) };
 }
 
 const exe = (ctx: ProviderContext) => findCodexExe(ctx.extensionPath('openai.chatgpt'));
