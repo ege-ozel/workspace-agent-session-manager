@@ -363,6 +363,8 @@ export function listClaudeSessions(scope: SessionScope, windows: Record<string, 
 
 /** One-line argument of a tool call for its chip: the first familiar field, whitespace collapsed. */
 function toolSummary(input: any): string {
+  const q = input?.questions?.[0]?.question;
+  if (typeof q === 'string') return q.replace(/\s+/g, ' ').trim().slice(0, 120);
   for (const k of ['file_path', 'command', 'pattern', 'url', 'description']) {
     if (typeof input?.[k] === 'string') return input[k].replace(/\s+/g, ' ').trim().slice(0, 120);
   }
@@ -570,6 +572,8 @@ export const claude: Provider = {
   readTranscript: readClaudeTranscript,
   queueInput: '\r',
   interruptInput: '\x1b',
+  // The menu opens on the first option; one question with one choice submits on Enter (no review screen).
+  answerKeys: index => [...Array<string>(index).fill('\x1b[B'), '\r'],
   terminal: (ctx, _cwd, resumeId, o = {}) => ({
     shellPath: claudeExe(ctx.extensionPath('anthropic.claude-code')),
     // Files go in the prompt as @mentions, which Claude Code reads itself.

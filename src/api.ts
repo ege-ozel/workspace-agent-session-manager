@@ -199,6 +199,11 @@ export interface Provider {
   queueInput?: '\r' | '\t';
   /** Native key for interrupting a busy turn, sent only after checking the exact live terminal/session again. */
   interruptInput?: '\x1b' | '\x03';
+  /**
+   * Enables answering the agent's open question (`AskUserQuestion` tool call, one single-choice question) from the
+   * Panel: the keys, one string per keystroke, that pick option `index` in the agent's menu and submit it.
+   */
+  answerKeys?(index: number): string[];
 }
 
 export interface Api {

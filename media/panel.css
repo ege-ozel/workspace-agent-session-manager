@@ -224,6 +224,22 @@ img.thumb { display: block; max-width: min(320px, 100%); max-height: 320px; bord
   border-left: 2px solid var(--orange); border-radius: 0 8px 8px 0; background: rgba(240, 136, 62, .08);
   box-shadow: 0 0 14px rgba(240, 136, 62, .25); color: var(--orange-t); font-size: 13px; }
 .waitbar b { color: var(--yellow-t); }
+.question { margin-top: 6px; padding: 8px 12px 10px 10px; border-left: 2px solid var(--orange); border-radius: 0 8px 8px 0;
+  background: rgba(240, 136, 62, .05); font-size: 13px; max-height: 45vh; overflow-y: auto; }
+.q-head { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 6px; }
+.q-chip { flex: none; padding: 0 6px; border-radius: 4px; background: rgba(240, 136, 62, .18); color: var(--orange-t); font-size: 11px; }
+.q-text { color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
+.q-options { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.q-option { display: flex; flex-direction: column; gap: 1px; text-align: left; padding: 5px 9px; border-radius: 6px;
+  border: 1px solid rgba(240, 136, 62, .3); background: transparent; color: var(--fg); font: inherit; }
+button.q-option { cursor: pointer; }
+button.q-option:hover:not(:disabled), button.q-option:focus-visible { background: rgba(240, 136, 62, .14); outline: none; border-color: var(--orange); }
+button.q-option:disabled:not(.picked) { opacity: .5; cursor: default; }
+.q-option.picked { border-color: var(--orange); background: rgba(240, 136, 62, .2); }
+.q-label { overflow-wrap: anywhere; }
+.q-desc { opacity: .75; font-size: 12px; overflow-wrap: anywhere; }
+.q-note { opacity: .8; font-size: 12px; }
+.q-note:empty { display: none; }
 .waitbar button { background: var(--orange); color: #1e1e1e; border: 0; border-radius: 5px; padding: 2px 9px; cursor: pointer; font-size: 12px; }
 body.waiting::after { content: ''; position: fixed; inset: 0; z-index: 5; pointer-events: none;
   box-shadow: inset 0 0 0 1px rgba(240, 136, 62, .35), inset 0 0 18px rgba(240, 136, 62, .28); }

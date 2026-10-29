@@ -534,6 +534,7 @@
     document.body.classList.toggle('waiting', waiting);
     wait.hidden = !waiting;
     $('why').textContent = m.waitingFor || '';
+    paintQuestion(m.question);
 
     typing = !!m.canSend;
     const empty = list.querySelector('.empty');
@@ -548,6 +549,44 @@
 
     paintPending(m.pending || []);
     if ($('loading')) $('loading').hidden = true;
+  }
+
+  // ---- the agent's open question --------------------------------------------
+  // Shown with its options above the message box; one single-choice question is answered by a click.
+  let question = $('question');
+  if (!question) { question = el('div', 'question'); question.id = 'question'; question.hidden = true; wait.after(question); }
+  let questionKey = '';
+  function paintQuestion(q) {
+    const key = q ? JSON.stringify(q) : '';
+    if (key === questionKey) return;
+    questionKey = key;
+    question.hidden = !q;
+    if (!q) { question.replaceChildren(); return; }
+    const parts = [];
+    for (const one of q.questions) {
+      const head = el('div', 'q-head');
+      if (one.header) head.append(el('span', 'q-chip', one.header));
+      head.append(el('span', 'q-text', one.question));
+      const opts = el('div', 'q-options');
+      one.options.forEach((o, i) => {
+        const b = el(q.pickable ? 'button' : 'div', 'q-option');
+        b.append(el('span', 'q-label', (i + 1) + '. ' + o.label));
+        if (o.description) b.append(el('span', 'q-desc', o.description));
+        if (q.pickable) {
+          b.title = 'Pick this answer in the terminal';
+          b.onclick = () => {
+            for (const x of opts.querySelectorAll('button')) x.disabled = true;
+            b.classList.add('picked');
+            note.textContent = 'Answering in the terminal…';
+            vscode.postMessage({ type: 'answer', ref: q.ref, index: i });
+          };
+        }
+        opts.append(b);
+      });
+      parts.push(head, opts);
+    }
+    const note = el('div', 'q-note', q.pickable ? '' : 'Several questions or several choices: answer in the terminal.');
+    question.replaceChildren(...parts, note);
   }
 
   // ---- message box -----------------------------------------------------------
@@ -705,6 +744,11 @@
       msg.focus();
     }
     // The host would not type it (the terminal moved or closed meanwhile): give the text back.
+    else if (m.type === 'answerRefused') {
+      questionKey = '';
+      for (const x of question.querySelectorAll('button')) { x.disabled = false; x.classList.remove('picked'); }
+      const n = question.querySelector('.q-note'); if (n) n.textContent = String(m.text || '');
+    }
     else if (m.type === 'rejected') { showActivity(''); msg.value = [m.text, msg.value].filter(Boolean).join('\n\n'); grow(); saveDraft(); }
   });
   grow();

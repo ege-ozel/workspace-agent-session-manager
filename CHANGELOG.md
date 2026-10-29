@@ -11,6 +11,7 @@
 - Windows: Codex terminals revived by *Reload Window* typed mouse moves into Codex as `[MC…` (VS Code restores the mouse mode without its encoding). Terminals started from here are now restarted on the same conversation right after the reload; setting `codexRestartAfterReload` (`always` / `ask` / `never`).
 - Faster: opening a long Claude transcript skips the API-request copies it stores without decoding them (about a third of its bytes), and the live turn state is read backwards from the end only. A 134 MB transcript opens in ~0.35 s instead of ~0.85 s.
 - Fixed: a restored Panel of another extension's provider showed "could not be restored" when that provider registered after VS Code restored the tab. Tool rows with details showed their ▸ on a line of its own.
+- Panel: Claude's questions (`AskUserQuestion`) show with their options above the message box; a single-choice question is answered with one click. The tool row shows the question instead of a bare name.
 - Panel: an edit or write request shows as *(requested)* until its result is recorded; held messages survive closing the panel; first-run setup screens hold the first message.
 
 ## 0.31.9

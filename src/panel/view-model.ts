@@ -113,3 +113,31 @@ export function headerOf(agent: string, s: SessionEntry | undefined, snap: Snaps
   if (week) h.week = week;
   return h;
 }
+
+export interface Question { question: string; header?: string; multiSelect: boolean; options: { label: string; description?: string }[] }
+/** `ref` = the call's item index (identifies it); `pickable` = one single-choice question, answerable by one pick. */
+export interface OpenQuestion { ref: number; questions: Question[]; pickable: boolean }
+
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
+/** The agent's unanswered question: the newest tool call is an AskUserQuestion (its result is written with the answer). */
+export function openQuestion(items: ChatItem[]): OpenQuestion | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.kind === 'assistant' || it.kind === 'note') continue;
+    if (it.kind !== 'tool' || it.name !== 'AskUserQuestion' || !it.detail) return undefined;
+    let input: any;
+    try { input = JSON.parse(it.detail); } catch { return undefined; }
+    const questions: Question[] = (Array.isArray(input?.questions) ? input.questions : []).flatMap((q: any) => {
+      const question = str(q?.question);
+      const options = (Array.isArray(q?.options) ? q.options : []).flatMap((o: any) => {
+        const label = str(o?.label);
+        return label ? [{ label, ...(str(o?.description) ? { description: str(o.description) } : {}) }] : [];
+      });
+      return question && options.length ? [{ question, ...(str(q?.header) ? { header: str(q.header) } : {}), multiSelect: !!q?.multiSelect, options }] : [];
+    });
+    if (!questions.length) return undefined;
+    return { ref: i, questions, pickable: questions.length === 1 && !questions[0].multiSelect };
+  }
+  return undefined;
+}

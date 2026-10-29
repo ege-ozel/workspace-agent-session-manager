@@ -43,3 +43,5 @@ Unit tests: 169 / 169 (`npm test`).
 - Not run against Codex after its 5-hour limit was reached: the live working line (covered by unit tests on real
   rollout shapes) and the Projects **+ / ▶ / archive / delete** row for Codex.
 - macOS / Linux were not part of this run.
+- Answering a Claude question from the panel: the card was checked in QA with a synthetic state, the keys come from
+  Claude Code's own menu code; a click against a live question was not run (the QA Claude login had expired).

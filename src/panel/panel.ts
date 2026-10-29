@@ -5,7 +5,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { ChatItem, Provider, SessionEntry, Snapshot } from '../api';
 import { terminalText, sendState } from './send';
-import { FIRST_BATCH, headerOf, toView } from './view-model';
+import { FIRST_BATCH, headerOf, openQuestion, toView } from './view-model';
 import { escapeHtml } from './markdown';
 import { waitFor } from './pick';
 import { acknowledge, checkDeliveries, Delivery, restoreDeliveries } from './delivery';
@@ -259,6 +259,7 @@ const readyRetry = setInterval(() => {
         ? 'No terminal is connected to this panel. Connect an existing terminal or continue this conversation here.'
         : this.p.terminal ? 'Sending a message will reopen this conversation here.' : 'No terminal is connected to this panel.'
         : !st.canSend ? 'The terminal switched to another conversation. Continue this conversation here.' : undefined;
+    const question = s.live && s.waitingFor ? openQuestion(this.items) : undefined;
     const title = (s.waitingFor ? '● ' : '') + s.title;
     if (this.panel.title !== title) this.panel.title = title;
     this.post({
@@ -271,6 +272,7 @@ const readyRetry = setInterval(() => {
       busySince: compacting ? s.activitySince : requestingCompact ? this.compactRequest?.at : this.busyAt,
       session: { providerId: this.p.id, id: s.id },
       waitingFor: s.waitingFor, canSend: true, resumes: resumable,
+      question: question && { ...question, pickable: question.pickable && !!this.p.answerKeys && !!t && st.canSend && !this.resumeNeedsReady },
       canResume: !this.resumeNeedsReady && (resumable || !st.canSend && !!this.p.terminal),
       canInterrupt: !!this.p.interruptInput && !!t && st.canSend && !!s.live && !!s.busy && !st.hold && !this.resumeNeedsReady,
       canConnect: !t && !!this.host.connectTerminal && (this.host.canConnectTerminal?.(this.p.id) ?? true), resumeNeedsReady: this.resumeNeedsReady,
@@ -429,6 +431,30 @@ const readyRetry = setInterval(() => {
     } catch { /* no verified connection: do not send a control key to a shell or dialog */ }
   }
 
+  /** Picks an option of the agent's open question in its terminal menu, after checking it is still that question. */
+  private async answer(ref: unknown, index: unknown) {
+    const keys = this.p.answerKeys;
+    if (!keys || this.typing || this.flushing || this.resumeNeedsReady || this.disposed) return;
+    this.typing = true;
+    try {
+      const fresh = await this.host.fresh(this.p.id, this.session.id);
+      const q = openQuestion(this.items);
+      const { t, st } = this.sendStateOf(fresh);
+      const n = q?.pickable ? q.questions[0].options.length : 0;
+      if (!fresh?.live || !fresh.waitingFor || !t || !st.canSend || q?.ref !== ref || !Number.isInteger(index) || (index as number) < 0 || (index as number) >= n || this.disposed) {
+        this.post({ type: 'answerRefused', text: 'The question changed or is no longer open. Answer it in the terminal.' });
+        return;
+      }
+      // One key per write with a gap: the menu reads each as its own keystroke.
+      for (const k of keys(index as number)) { t.sendText(k, false); await new Promise(r => setTimeout(r, 80)); }
+    } catch {
+      this.post({ type: 'answerRefused', text: 'Could not reach the terminal. Answer the question there.' });
+    } finally {
+      this.typing = false;
+      this.postState();
+    }
+  }
+
   /** In order, each after its own check; the pause lets a question the previous message raised show up first. */
   private async flush() {
     if (this.flushing) return;
@@ -537,6 +563,9 @@ const readyRetry = setInterval(() => {
         break;
       case 'interrupt':
         void this.interrupt();
+        break;
+      case 'answer':
+        void this.answer(m.ref, m.index);
         break;
       case 'openText': {
         const item = Number.isInteger(m.ref) ? this.items[m.ref] : undefined;

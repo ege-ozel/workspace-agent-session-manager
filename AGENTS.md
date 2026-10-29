@@ -121,6 +121,11 @@ UI surfaces
   results share the main vertical scroll; change markers beside it link to code blocks. Transcript watching coalesces
   writes in 300 ms batches rather than waiting for writing to stop (5 s fallback poll).
   Slash suggestions above the input come from `Provider.slashCommands`; no live agent menu API or plugin command discovery.
+- **Agent questions** (`openQuestion` in view-model.ts): while `waitingFor` is set and the newest tool call is an
+  unanswered `AskUserQuestion`, the panel shows it. `Provider.answerKeys(index)` makes one single-choice question
+  clickable; Claude: Down × index, Enter (read from the 2.1.x binary: the menu opens on option 1, digits only move the
+  cursor in the preview variant, and only one non-multiSelect question submits without the "Submit answers" review).
+  `answer` re-checks the session (fresh, still waiting) and the question's item index before typing, one key per write.
 - **Live working line**: `TranscriptChunk.turn` = `TurnEvent`s (start / tokens by key / step / end) from the provider
   (`claudeTurn`, `codexTurn`); the panel folds them with `applyTurn` and sends `turn: { tokens, step }` while busy.
   Claude repeats one message's `usage` on every block line (key = `message.id`); Codex writes `token_count` after each
