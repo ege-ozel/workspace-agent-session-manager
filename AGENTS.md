@@ -14,6 +14,7 @@ CLIs; no network requests, no telemetry. User-facing docs: [README.md](README.md
 | `src/providers/claude.ts` | Claude Code: reads `~/.claude` (or `$CLAUDE_CONFIG_DIR`). |
 | `src/providers/statusline.ts` | Live Claude limits: installs / removes our Claude Code status line script (no `vscode` import, so node-testable). |
 | `src/providers/codex.ts` | Codex: reads `~/.codex` (or `$CODEX_HOME`); mutations go through the `codex` CLI. |
+| `src/providers/codex-app.ts` | `CodexApp`: Codex without a terminal, a `codex app-server` JSON-RPC client for one thread (`Provider.direct`; no `vscode` import). |
 | `src/util.ts` | Small fs/JSON/path helpers (`scanBackward` reads JSONL files from the end, `norm` for path comparisons, `pidAlive`, ...), and `StatCache` (per-file results keyed by mtime + size, for the session lists). |
 | `src/transcript.ts` | JSONL transcript reading for the Panel: `readLines` (from a byte offset, complete lines only, with their offsets), `readLineAt`, `lazyImage` (an image item that holds no picture, only its place in the file). |
 | `src/panel/` | The Panel view. `panel.ts` = the webview panel (vscode); `view-model.ts` = what the webview receives (`toView`, `headerOf`; no `vscode` import); `markdown.ts` = our small Markdown renderer; `send.ts` = what to type and when (`terminalText`, `sendState`); `pick.ts` = the "Open Panel..." rows (`pickItems`), `ago`, `waitFor` (no `vscode` import). |
@@ -133,6 +134,19 @@ UI surfaces
   `sessions/<pid>.json` holds only `waitingFor: "input needed"`). QA without a login: `/theme` also sets `waitingFor`, and a synthetic AskUserQuestion line in the QA transcript
   makes the card appear (`demo/qa-ask-click.js`, `qa-ask-keys.js`). `Provider.sendNowInput` (Claude: Esc; QA: Esc stops
   the reply and the queued message is taken at once, Enter in the empty prompt waits for the next step) adds **Send now** to pending messages already handed to the agent's queue, only while busy and asking nothing.
+- **Direct connection** (`Provider.direct`, Codex: `providers/codex-app.ts`): *Continue without terminal* on a closed
+  session (fresh check: not live, no terminal) starts `codex app-server` (not the daemon) for that one thread: JSON-RPC,
+  one object per line on stdio, `initialize` → `initialized` → `thread/resume`. Messages: `turn/start`, or `turn/steer`
+  with `expectedTurnId` while a turn runs; `turn/interrupt`. Server requests → `DirectRequest` → the question card
+  (`direct: true`, `chat: false`, `other` only when Codex allows free text): command / file approvals answer
+  `accept` / `acceptForSession` / `decline`, Esc `cancel`; `item/tool/requestUserInput` answers `{answers:{[id]:{answers:[label|text]}}}`,
+  Esc `{answers:{}}` (Codex's tool text: no answers = continue with best judgment). Other requests (permission
+  profiles, MCP forms) are declined with a JSON-RPC error and a notice. The app-server writes the same rollout and holds
+  the writer lock, so the transcript reader, delivery acknowledgement and `live` detection are unchanged; busy and
+  waiting come from the connection (`postDirectState`). Slash commands are refused there (no `thread/compact/start`
+  etc. yet). The process exits on stdin EOF (checked), so a window reload leaves no locked thread. Protocol types:
+  `codex app-server generate-ts --out <dir>` (0.164, marked experimental). QA: `demo/qa-direct.js`; a live approval /
+  question run is still to do (the QA account's 5h limit was reached; the limit error itself showed in the panel).
 - **Panel placement** (`panelColumn` in panel.ts): new panels join the group of an existing panel (the active one if it
   holds a panel) unless `panelPlacement` is `beside`; `ViewColumn.Beside` for each one squeezed every panel into a narrow column.
 - **Navigation and copy** (`media/panel.js`): the scrollbar marks (`change-pins`, kept name) are the user's messages;

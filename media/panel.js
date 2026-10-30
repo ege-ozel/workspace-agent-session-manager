@@ -60,7 +60,10 @@
   let live = $('live');
   if (!live) { live = el('div'); live.id = 'live'; chat.append(live); live.append($('activity')); }
   control('interrupt', 'Esc to interrupt', live);
-  for (const [id, label] of [['connect', 'Connect terminal'], ['resumeReady', 'Continue in panel'], ['resumeTerminal', 'Open terminal']]) control(id, label, ro);
+  for (const [id, label] of [['connect', 'Connect terminal'], ['resumeReady', 'Continue in panel'], ['resumeTerminal', 'Open terminal'],
+    ['direct', 'Continue without terminal'], ['directOff', 'Use terminal instead']]) control(id, label, ro);
+  $('direct').title = 'Run this conversation from the panel only, through the agent\'s own protocol (no terminal)';
+  $('directOff').title = 'Close the direct connection; sending a message then reopens the conversation in a terminal';
 
   let sendNowOk = false;
   function paintPending(messages) {
@@ -493,7 +496,7 @@
     const term = el('button', null, 'Open terminal');
     term.title = 'Show this session’s terminal';
     term.onclick = () => vscode.postMessage({ type: 'terminal' });
-    seg.append(term);
+    if (!m.direct) seg.append(term);   // no terminal while the panel drives the agent itself
     const bg = el('button', 'bgtoggle', '◐');
     const LOOKS = ['editor', 'dark', 'terminal'], NAME = { editor: 'VS Code editor', terminal: 'terminal background', dark: 'dark design' };
     // A state message sent before the host saved a click must not undo it.
@@ -591,6 +594,8 @@
     $('connect').hidden = !m.canConnect || !!m.resumeNeedsReady;
     $('resumeReady').hidden = !m.resumeNeedsReady;
     $('resumeTerminal').hidden = !m.resumeNeedsReady;
+    $('direct').hidden = !m.canDirect;
+    $('directOff').hidden = !m.direct;
 
     sendNowOk = !!m.canSendNow;
     paintPending(m.pending || []);
@@ -634,14 +639,16 @@
     questionKey = key;
     question.hidden = !q;
     if (!q) { question.replaceChildren(); if (hadFocus) msg.focus(); return; }
-    const note = el('div', 'q-note', q.pickable ? '' : 'Several questions or several choices: answer in the terminal.');
+    // Direct connection: the panel answers the agent itself (no terminal); `other` / `chat` = which extra rows it has.
+    const note = el('div', 'q-note', q.pickable ? '' : q.direct ? 'Several questions at once: Esc skips them and the agent continues with its best judgment.'
+      : 'Several questions or several choices: answer in the terminal.');
     const rows = [];
     const lock = (b, text) => {
       for (const x of rows) x.disabled = true;
       if (b) b.classList.add('picked');
       note.textContent = text;
     };
-    const pick = (row, text) => { lock(rows[row], 'Answering in the terminal…'); vscode.postMessage({ type: 'answer', ref: q.ref, index: row, text }); };
+    const pick = (row, text) => { lock(rows[row], q.direct ? 'Sending your answer…' : 'Answering in the terminal…'); vscode.postMessage({ type: 'answer', ref: q.ref, index: row, text }); };
     const parts = [];
     for (const one of q.questions) {
       const head = el('div', 'q-head');
@@ -668,8 +675,8 @@
         chat.append(el('span', 'q-label', (n + 2) + '. Chat about this'));
         chat.title = 'Close the menu and talk it through with the agent';
         chat.onclick = () => pick(n + 1);
-        rows.push(other, chat);
-        opts.append(other, chat);
+        if (q.other !== false) { rows.push(other); opts.append(other); }
+        if (q.chat !== false) { rows.push(chat); opts.append(chat); }
       }
       parts.push(head, opts);
     }
@@ -677,7 +684,7 @@
     if (q.pickable) foot.append(el('span', 'q-keys', 'Enter to select · ↑/↓ to navigate · Esc to cancel'));
     if (q.cancelable) {
       const esc = el('button', 'q-esc', 'Esc · Cancel');
-      esc.title = 'Close the question in the terminal (like Esc there)';
+      esc.title = q.direct ? (q.questions[0]?.header === 'Approval' ? 'Decline and stop this step' : 'Skip the question') : 'Close the question in the terminal (like Esc there)';
       esc.onclick = () => { lock(null, 'Closing the question…'); vscode.postMessage({ type: 'answerCancel', ref: q.ref }); };
       foot.append(esc);
     }
@@ -821,6 +828,8 @@
   $('connect').onclick = () => vscode.postMessage({ type: 'connect' });
   $('resumeReady').onclick = () => { vscode.postMessage({ type: 'resumeReady' }); msg.focus(); };
   $('resumeTerminal').onclick = () => vscode.postMessage({ type: 'terminal' });
+  $('direct').onclick = () => { $('direct').hidden = true; vscode.postMessage({ type: 'direct' }); msg.focus(); };
+  $('directOff').onclick = () => vscode.postMessage({ type: 'directOff' });
   const interrupt = () => {
     if (!canInterrupt) return;
     canInterrupt = false;

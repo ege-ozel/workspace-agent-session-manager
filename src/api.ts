@@ -208,6 +208,35 @@ export interface Provider {
   answerKeys?(row: number, text?: string): string[];
   /** Key that makes the CLI stop the current turn and take its queued messages right away (Claude: Esc). */
   sendNowInput?: '\x1b' | '\r';
+  /**
+   * Enables "Continue without terminal": the Panel drives a closed session through the agent's own protocol instead of
+   * typing into a terminal (Codex: `codex app-server`). The transcript is still read from disk; `onChange` says the
+   * state, request or error changed.
+   */
+  direct?(session: SessionEntry, ctx: ProviderContext, onChange: () => void): DirectSession;
+}
+
+/** A question or an approval the agent waits on in a direct connection. */
+export interface DirectRequest {
+  /** Differs for every request. */
+  ref: string;
+  kind: 'approval' | 'question';
+  questions: { header?: string; question: string; options: { label: string; description?: string }[] }[];
+  /** A typed answer is accepted ("Type something"). */
+  other: boolean;
+}
+
+export interface DirectSession {
+  readonly state: 'starting' | 'idle' | 'busy' | 'closed';
+  readonly request?: DirectRequest;
+  /** The last error the agent reported (usage limit, failed start, ...); a new turn clears it. */
+  readonly error?: string;
+  /** Starts a turn, or adds the text to the running one. */
+  send(text: string): Promise<void>;
+  interrupt(): Promise<void>;
+  /** Answers `ref`: an option index, a typed text, or undefined to decline / skip. False when `ref` is not open. */
+  answer(ref: string, choice: number | string | undefined): boolean;
+  close(): void;
 }
 
 export interface Api {

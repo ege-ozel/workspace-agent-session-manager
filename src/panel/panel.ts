@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { ChatItem, Provider, SessionEntry, Snapshot } from '../api';
+import { ChatItem, DirectSession, Provider, ProviderContext, SessionEntry, Snapshot } from '../api';
 import { terminalText, sendState } from './send';
 import { FIRST_BATCH, headerOf, openQuestion, toView } from './view-model';
 import { escapeHtml } from './markdown';
@@ -138,6 +138,8 @@ class SessionPanel {
   private readonly restored: boolean;
   private busyAt?: number;
   private compactRequest?: { at: number; after: number };
+  /** "Continue without terminal": the agent's own protocol instead of a terminal (Provider.direct). */
+  private direct?: DirectSession;
 
   constructor(private readonly key: string, private readonly host: PanelHost, private readonly p: Provider, s: SessionEntry, private readonly ctx: vscode.ExtensionContext, restored?: vscode.WebviewPanel, pending?: unknown, resumeNeedsReady = false) {
     this.restored = !!restored;
@@ -180,6 +182,7 @@ class SessionPanel {
     if (this.disposed) return;
     this.persistPending();
     this.disposed = true;
+    this.direct?.close();
     this.host.focusSession?.(this.p.id, this.session.id, false);
     panels.delete(this.key);
     clearTimeout(this.debounce);
@@ -258,6 +261,8 @@ const readyRetry = setInterval(() => {
     this.session = freshSession ?? this.host.session(this.p.id, this.session.id) ?? this.session;
     const s = this.session;
     this.busyAt = s.busy ? s.busySince ?? this.turn?.since ?? this.busyAt ?? Date.now() : undefined;
+    const d = this.direct;
+    if (d) return this.postDirectState(s, d);
     const { t, st } = this.sendStateOf(s);
     if (this.resumeNeedsReady && !t && (!this.restored || freshSession)) { this.resumeNeedsReady = false; this.resumeAt = 0; }
     // First-run setup can precede the live record. Do not type automatically once startup needs user attention.
@@ -294,11 +299,82 @@ const readyRetry = setInterval(() => {
       canResume: !this.resumeNeedsReady && (resumable || !st.canSend && !!this.p.terminal),
       canInterrupt: !!this.p.interruptInput && !!t && st.canSend && !!s.live && !!s.busy && !st.hold && !this.resumeNeedsReady,
       canConnect: !t && !!this.host.connectTerminal && (this.host.canConnectTerminal?.(this.p.id) ?? true), resumeNeedsReady: this.resumeNeedsReady,
+      canDirect: !t && !s.live && !!this.p.direct && !this.resumeAt && !this.queue.length,
       connectionReason, pending: this.pending, theme: this.theme(), fontSize: this.fontSize(),
       commands: (this.p.slashCommands ?? []).map(({ command, detail }) => ({ command, detail })),
     });
     // The cached entry may be older than flush's own fresh check: flush must not re-trigger itself from it.
     if (flushQueue && st.canSend && !st.hold && !this.resumeNeedsReady && this.queue.length) void this.flush();
+  }
+
+  /** The same state message, from the direct connection instead of the terminal and the session listing. */
+  private postDirectState(s: SessionEntry, d: DirectSession) {
+    const busy = d.state === 'busy', q = d.request, closed = d.state === 'closed';
+    this.pending = checkDeliveries(this.pending, !closed);
+    this.persistPending();
+    const title = (q ? '● ' : '') + s.title;
+    if (this.panel.title !== title) this.panel.title = title;
+    this.busyAt = busy ? this.busyAt ?? Date.now() : undefined;
+    this.post({
+      type: 'state', header: headerOf(this.p.name, s, this.host.snapshot(this.p.id)), busy: busy && !q,
+      activity: d.state === 'starting' ? `Connecting to ${this.p.name}…` : q ? 'Waiting for your answer…' : busy ? 'Working…'
+        : this.pending.some(x => x.status === 'agent') ? 'Confirming delivery…' : undefined,
+      busyLabel: 'working', busySince: this.busyAt,
+      turn: busy && !q && this.turn?.since !== undefined ? { tokens: turnTokens(this.turn), step: this.turn.step } : undefined,
+      session: { providerId: this.p.id, id: s.id },
+      waitingFor: q ? (q.kind === 'approval' ? 'approval' : 'question') : undefined, canSend: true, resumes: false,
+      question: q && { ref: q.ref, questions: q.questions.map(x => ({ ...x, multiSelect: false })), pickable: q.questions.length === 1,
+        cancelable: true, other: q.other, chat: false, direct: true },
+      canSendNow: false, canResume: false, canInterrupt: busy && !q, canConnect: false, canDirect: false, direct: true,
+      resumeNeedsReady: false, pending: this.pending, theme: this.theme(), fontSize: this.fontSize(), commands: [],
+      connectionReason: closed ? (d.error ?? 'The connection to ' + this.p.name + ' ended.') + ' Sending reconnects.'
+        : d.error ? d.error : `${this.p.name} runs here without a terminal.`,
+    });
+  }
+
+  /** Runs the closed session through Provider.direct; only when no process has it (Codex locks a loaded thread). */
+  private async startDirect() {
+    if (!this.p.direct || this.disposed) return;
+    if (this.direct && this.direct.state !== 'closed') return this.postState(false);
+    let fresh: SessionEntry | undefined;
+    try { fresh = await this.host.fresh(this.p.id, this.session.id); } catch { return; }
+    if (this.disposed) return;
+    if (fresh?.live || this.terminal()) {
+      void vscode.window.showInformationMessage(`This conversation is open in ${this.p.name} elsewhere. Close it there to continue here without a terminal.`);
+      return this.postState(false);
+    }
+    const ctx: ProviderContext = { folders: [], setting: <T>(key: string) => vscode.workspace.getConfiguration('workspaceAgentSessions').get<T>(key),
+      extensionPath: (id: string) => vscode.extensions.getExtension(id)?.extensionPath };
+    this.direct?.close();
+    this.direct = this.p.direct(this.session, ctx, () => { if (!this.disposed) { this.postState(false); this.schedule(); } });
+    this.postState(false);
+  }
+
+  private stopDirect() {
+    const d = this.direct;
+    this.direct = undefined;
+    d?.close();
+    this.postState(false);
+  }
+
+  private async sendDirect(text: string) {
+    if (this.direct?.state === 'closed') { this.direct = undefined; await this.startDirect(); }
+    const d = this.direct;
+    if (!d || d.state === 'closed') return this.reject(text);
+    if (/^\s*[/!]/.test(text)) {
+      this.reject(text);
+      void vscode.window.showInformationMessage('Slash and shell commands need the terminal. Use Switch to terminal, then send it again.');
+      return;
+    }
+    const pending = this.pending.find(x => x.status === 'held' && x.text === text);
+    try {
+      await d.send(text);
+      if (pending) { pending.status = 'agent'; pending.submittedAt = Date.now(); }
+      this.postState(false);
+    } catch (e) {
+      this.reject(text);
+      void vscode.window.showInformationMessage('Not sent: ' + ((e as Error).message || this.p.name + ' did not accept the message.'));
+    }
   }
 
   private waitingForReply(fresh: SessionEntry | undefined): boolean {
@@ -362,6 +438,7 @@ const readyRetry = setInterval(() => {
   private async send(text: string) {
     this.pending.push({ id: crypto.randomBytes(8).toString('hex'), text, status: 'held', after: this.items.length });
     this.postState(false);
+    if (this.direct) return this.sendDirect(text);
     let fresh: SessionEntry | undefined;
     try { fresh = await this.host.fresh(this.p.id, this.session.id); } catch {
       this.reject(text);
@@ -427,6 +504,8 @@ const readyRetry = setInterval(() => {
   }
 
   private async continueHere() {
+    // The app-server holds the thread: a terminal resume beside it would be a second writer.
+    if (this.direct) return this.postState(false);
     try {
       const fresh = await this.host.fresh(this.p.id, this.session.id);
       if (this.disposed) return;
@@ -440,6 +519,7 @@ const readyRetry = setInterval(() => {
   }
 
   private async interrupt() {
+    if (this.direct) { await this.direct.interrupt().catch(() => {}); return; }
     if (!this.p.interruptInput || this.typing || this.flushing || this.resumeNeedsReady || this.disposed) return;
     try {
       const fresh = await this.host.fresh(this.p.id, this.session.id);
@@ -466,6 +546,17 @@ const readyRetry = setInterval(() => {
 
   /** Picks an option of the agent's open question in its terminal menu, after checking it is still that question. */
   private async answer(ref: unknown, row: unknown, typed: unknown, cancel = false) {
+    const d = this.direct, dq = d?.request;
+    if (d) {
+      const n = dq?.questions.length === 1 ? dq.questions[0].options.length : 0;
+      const text = typeof typed === 'string' ? typed.trim() : '';
+      const choice = cancel ? undefined : Number.isInteger(row) && (row as number) >= 0 && (row as number) < n ? row as number
+        : row === n && text && dq?.other ? text : null;
+      if (!dq || typeof ref !== 'string' || choice === null || !d.answer(ref, choice)) {
+        this.post({ type: 'answerRefused', text: 'The question changed or is no longer open.' });
+      }
+      return this.postState(false);
+    }
     const keys = this.p.answerKeys;
     if (!keys || this.typing || this.resumeNeedsReady || this.disposed) {
       this.post({ type: 'answerRefused', text: 'The panel is busy sending. Try again in a moment, or answer in the terminal.' });
@@ -612,6 +703,12 @@ const readyRetry = setInterval(() => {
         break;
       case 'sendNow':
         void this.sendNow();
+        break;
+      case 'direct':
+        this.submissions = this.submissions.then(() => this.startDirect()).catch(() => this.postState(false));
+        break;
+      case 'directOff':
+        this.stopDirect();
         break;
       case 'openText': {
         const item = Number.isInteger(m.ref) ? this.items[m.ref] : undefined;

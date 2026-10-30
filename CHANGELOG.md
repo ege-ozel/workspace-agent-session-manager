@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Panel (experimental): *Continue without terminal* for a closed Codex session. The panel drives Codex through its own `codex app-server` (one process per panel, closed with it): send, add to the running turn, interrupt, and answer Codex's approvals and questions from the card. Errors (usage limit, ...) show under the message box.
 - Panel: native input queues, transcript-confirmed delivery, recoverable pending messages and explicit reconnect/resume actions. Open panels, drafts and appearance survive reloads.
 - Panel: highlighted code/diffs, full tool inputs, recorded errors and interruptions, elapsed work time, repository and recorded permission/mode details, and Esc to interrupt a verified busy session.
 - Panel: reliable following near the bottom, shared result scrolling, code change markers, local slash suggestions, font controls, and compatible startup when media updates before the running Extension Host.

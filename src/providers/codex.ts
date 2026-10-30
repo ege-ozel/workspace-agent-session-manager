@@ -5,6 +5,7 @@ import * as path from 'path';
 import {
   remaining, toMs, parseJson, readJsonFile, mtime, listDir, scanBackward, readHead, grabString, inWorkspace, fallbackTitle, norm, appendJsonLine, StatCache, statOf,
 } from '../util';
+import { CodexApp } from './codex-app';
 import { completedTurn, lastTurn, lazyImage, readLines, turnOf } from '../transcript';
 import { ChatItem, Focus, LaunchChoices, LaunchModel, Provider, ProviderContext, Snapshot, SessionEntry, SessionScope, TranscriptChunk, TurnEvent } from '../api';
 
@@ -593,6 +594,10 @@ export const codex: Provider = {
     { command: '/mcp', detail: 'Configured MCP tools' },
     { command: '/init', detail: 'Create an AGENTS.md for this repo' },
   ],
+  // A closed thread only: a thread loaded elsewhere is locked (and the CLI would refuse). Not the daemon either, so
+  // closing the panel ends this process and releases the thread.
+  direct: (s, ctx, onChange) => new CodexApp(exe(ctx), ['app-server'], { ...process.env, CODEX_HOME: CODEX_DIR },
+    s.cwd && fs.existsSync(s.cwd) ? s.cwd : undefined, s.id, onChange),
   renameSession: (s, title) => renameCodexSession(s, title),
   archiveSession: (s, ctx) => runCodexOnSession(exe(ctx), 'archive', s.id),
   unarchiveSession: (s, ctx) => runCodexOnSession(exe(ctx), 'unarchive', s.id),
