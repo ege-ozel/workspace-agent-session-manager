@@ -13,6 +13,7 @@
 - Fixed: a restored Panel of another extension's provider showed "could not be restored" when that provider registered after VS Code restored the tab. Tool rows with details showed their ▸ on a line of its own.
 - Panel: Claude's questions (`AskUserQuestion`) show like the terminal menu above the message box: ↑/↓, Enter, 1-9, *Type something*, *Chat about this* and Esc to cancel; a single-choice question is answered from the panel. The tool row shows the question instead of a bare name.
 - Panel: *Send now* on a message waiting in Claude's queue (interrupts the current step, like Enter in the empty prompt).
+- Fixed: messages sent while Claude was working and taken into the running turn were missing from the Panel and stayed as *No delivery confirmation*; Claude records them as `queued_command` attachments, which are now read as your messages.
 - Panel: the orange glow when a question starts only fades in and out (it repainted the whole panel on every frame).
 - Panel: an edit or write request shows as *(requested)* until its result is recorded; held messages survive closing the panel; first-run setup screens hold the first message.
 

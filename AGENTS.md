@@ -178,7 +178,9 @@ UI surfaces
   `isCompactSummary` (→ note), `<command-name>` slash commands, `<local-command-stdout>` (ANSI codes and HTML entities),
   `<bash-input>` / `<bash-stdout>` (the `!` mode), `<task-notification>` (background tasks, the most common),
   `<system-reminder>` / `<ide_opened_file>` / `<browser_instruction>` / `<local-command-caveat>` (injected, dropped),
-  `[Request interrupted by user]` (→ note). `<pasted_content id=…>` is the user's own paste (voice, clipboard): shown
+  `[Request interrupted by user]` (→ note). A message typed while Claude works and taken into the running turn has no
+  `user` line: it is an `attachment` line `{ attachment: { type: "queued_command", prompt, commandMode: "prompt",
+  origin: { kind: "human" } } }` (plus `queue-operation` enqueue / remove `absorbed_mid_turn` lines) → user bubble. `<pasted_content id=…>` is the user's own paste (voice, clipboard): shown
   without the tag.
 - 5h / weekly limits are kept in memory only. Claude Code passes them (`rate_limits.five_hour|seven_day`:
   `used_percentage` 0-100, `resets_at` epoch s) to the `statusLine` command's stdin after each reply, documented at

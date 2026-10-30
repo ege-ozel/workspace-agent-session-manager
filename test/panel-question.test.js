@@ -45,3 +45,17 @@ test('Claude answer keys: Down per option, then Enter', () => {
   assert.deepStrictEqual(claude.answerKeys(3, 'Mor'), ['\x1b[B', '\x1b[B', '\x1b[B', 'Mor', '\r']);
   assert.strictEqual(claude.sendNowInput, '\r');
 });
+
+test('a message taken into the running turn (queued_command attachment) is a user item and confirms its delivery', () => {
+  const { acknowledge } = require('../out/panel/delivery');
+  const prompt = 'Ayrıca dördüncü seçenek gözükmüyor.';
+  const items = claudeItems([
+    J({ type: 'queue-operation', operation: 'enqueue', content: prompt }),
+    J({ type: 'attachment', attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' } } }),
+    J({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'from a task', commandMode: 'prompt', origin: { kind: 'task' } } }),
+    J({ type: 'attachment', isSidechain: true, attachment: { type: 'queued_command', prompt: 'subagent', commandMode: 'prompt' } }),
+  ]);
+  assert.deepStrictEqual(items, [{ kind: 'user', text: prompt }]);
+  const pending = [{ id: 'a', text: prompt, status: 'agent', after: 0, submittedAt: Date.now() }];
+  assert.deepStrictEqual(acknowledge(pending, items, 0), []);
+});

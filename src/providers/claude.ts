@@ -430,7 +430,7 @@ function userTextItems(text: string): ChatItem[] {
  * Bookkeeping lines that lead with their type (API request copies, titles, modes) are about a third of a long
  * transcript's bytes. User, assistant and system lines lead with other keys, so these are skipped unparsed.
  */
-const BOOKKEEPING = /^\{"type":"(?!user"|assistant"|system")/;
+const BOOKKEEPING = /^\{"type":"(?!user"|assistant"|system"|attachment")/;
 
 /** Transcript lines → renderable items. Bookkeeping (titles, system lines, meta messages, thinking) is skipped. */
 export function claudeItems(lines: string[], at?: { file: string; offsets: number[] }): ChatItem[] {
@@ -442,6 +442,14 @@ export function claudeItems(lines: string[], at?: { file: string; offsets: numbe
     const role = j?.type;
     if (role === 'system' && j.subtype === 'turn_duration') {
       if (!j.isSidechain && typeof j.durationMs === 'number' && Number.isFinite(j.durationMs) && j.durationMs >= 0) out.push(completedTurn(j.durationMs, j.timestamp));
+      continue;
+    }
+    // A message typed while Claude works and taken into the running turn: no user line, only this attachment.
+    if (role === 'attachment' && !j.isSidechain && j.attachment?.type === 'queued_command'
+      && (j.attachment.commandMode ?? 'prompt') === 'prompt' && (j.attachment.origin?.kind ?? 'human') === 'human') {
+      const p = j.attachment.prompt;
+      const s = typeof p === 'string' ? p : (Array.isArray(p) ? p : []).map((b: any) => (b?.type === 'text' ? b.text ?? '' : '')).join('\n');
+      out.push(...userTextItems(s));
       continue;
     }
     if ((role !== 'user' && role !== 'assistant') || j.isMeta) continue;
