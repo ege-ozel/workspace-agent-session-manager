@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Panel: `panelPlacement: below` stacks panels top to bottom, each new one in an even row under the panel you are in. Opening a session whose panel tab was not shown since a reload no longer opens it twice. `panelPlacement: grid` and *Arrange Panels in a Grid*: panels side by side and below, up to 3 per row (6 = 2 × 3).
 - Panel (experimental): *Continue without terminal* for a closed Codex session. The panel drives Codex through its own `codex app-server` (one process per panel, closed with it): send, add to the running turn, interrupt, and answer Codex's approvals and questions from the card. Errors (usage limit, ...) show under the message box.
 - Panel: native input queues, transcript-confirmed delivery, recoverable pending messages and explicit reconnect/resume actions. Open panels, drafts and appearance survive reloads.
 - Panel: highlighted code/diffs, full tool inputs, recorded errors and interruptions, elapsed work time, repository and recorded permission/mode details, and Esc to interrupt a verified busy session.

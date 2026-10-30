@@ -7,7 +7,7 @@ import { ChatItem, DirectSession, Provider, ProviderContext, SessionEntry, Snaps
 import { terminalText, sendState } from './send';
 import { FIRST_BATCH, headerOf, openQuestion, toView } from './view-model';
 import { escapeHtml } from './markdown';
-import { waitFor } from './pick';
+import { waitFor, gridRows } from './pick';
 import { acknowledge, checkDeliveries, Delivery, restoreDeliveries } from './delivery';
 import { applyTurn, turnTokens, TurnState } from '../transcript';
 
@@ -41,15 +41,77 @@ const panels = new Map<string, SessionPanel>();
 
 /**
  * Where a new panel opens: by default as a tab in the group that already holds a panel, so panels do not squeeze each
- * other into ever narrower columns (the user arranges groups by dragging tabs); "beside" = a new column every time.
+ * other into ever narrower columns (the user arranges groups by dragging tabs); "beside" = a new column every time;
+ * "below" = a new row under a panel, so panels stack top to bottom (see `stackBelow`).
  */
 function panelColumn(): vscode.ViewColumn {
-  if (vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('panelPlacement', 'together') === 'together') {
+  const placement = vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('panelPlacement', 'together');
+  if (placement === 'grid') return panels.size ? vscode.ViewColumn.Active : vscode.ViewColumn.Beside;
+  if (placement === 'together') {
     const active = vscode.window.tabGroups.activeTabGroup;
     const groups = [...panels.values()].map(p => p.panel.viewColumn).filter((c): c is vscode.ViewColumn => !!c);
     if (groups.length) return groups.includes(active.viewColumn) ? active.viewColumn : groups[groups.length - 1];
   }
-  return vscode.ViewColumn.Beside;
+  return placement === 'below' && panels.size ? vscode.ViewColumn.Active : vscode.ViewColumn.Beside;
+}
+
+const placement = () => vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('panelPlacement', 'together');
+
+/**
+ * Lays the editor area out as a grid of panels (`gridRows`: up to 3 columns, rows below) and moves every panel this
+ * window knows into its own cell, in the order they were opened. Other editors stay where VS Code merges them.
+ */
+export async function arrangePanels(): Promise<number> {
+  await restoreHidden();
+  const list = [...panels.values()];
+  if (!list.length) return 0;
+  const rows = gridRows(list.length);
+  const layout = rows.length === 1 ? { orientation: 0, groups: Array.from({ length: rows[0] }, () => ({})) }
+    : { orientation: 1, groups: rows.map(c => ({ groups: Array.from({ length: c }, () => ({})) })) };
+  await vscode.commands.executeCommand('vscode.setEditorLayout', layout);
+  const active = list.find(p => p.panel.active);
+  // A moved webview lands as a preview tab, which the next editor opened in its group replaces: pin each one.
+  for (const [i, p] of list.entries()) { p.panel.reveal(i + 1, false); await pin(); }
+  active?.panel.reveal(active.panel.viewColumn, false);
+  return list.length;
+}
+const pin = () => vscode.commands.executeCommand('workbench.action.keepEditor').then(undefined, () => undefined);
+const GROUP_FOCUS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
+const ourTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith('workspaceAgentSessions.sessionPanel');
+/**
+ * After a reload VS Code restores a background panel only when it is first shown, and until then it cannot be moved.
+ * Show each such tab once (its group, then its index) and wait for the restore to register it.
+ */
+async function restoreHidden(): Promise<void> {
+  const known = new Set([...panels.values()].map(p => p.panel.title));
+  const hidden = vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t => ourTab(t) && !known.has(t.label));
+  for (const t of hidden) {
+    const g = vscode.window.tabGroups.all.indexOf(t.group);
+    if (g < 0 || g >= GROUP_FOCUS.length) continue;
+    const before = panels.size;
+    await vscode.commands.executeCommand(`workbench.action.focus${GROUP_FOCUS[g]}EditorGroup`);
+    await vscode.commands.executeCommand('workbench.action.openEditorAtIndex', t.group.tabs.indexOf(t));
+    await waitFor(() => panels.size > before || undefined, { every: 50, timeout: 3000 });
+    await pin();
+  }
+}
+let regrid: NodeJS.Timeout | undefined;
+const arrangeSoon = () => { clearTimeout(regrid); regrid = setTimeout(() => void arrangePanels().catch(() => undefined), 150); };
+
+/**
+ * "below": focus a panel's group (the active one if it holds a panel, else the newest panel's), then let VS Code add
+ * an empty group under it; the new panel opens there (`ViewColumn.Active`). Every split halves one group, so the
+ * rows are evened out afterwards. The first panel has nothing to stack under: it opens beside the editor as before.
+ */
+async function stackBelow(): Promise<boolean> {
+  if (placement() !== 'below') return false;
+  const open = [...panels.values()];
+  if (!open.length) return false;
+  const active = vscode.window.tabGroups.activeTabGroup.viewColumn;
+  const under = open.find(p => p.panel.viewColumn === active && p.panel.active) ?? open.find(p => p.panel.viewColumn === active) ?? open[open.length - 1];
+  under.panel.reveal(under.panel.viewColumn, false);
+  await vscode.commands.executeCommand('workbench.action.newGroupBelow');
+  return true;
 }
 const THEME_KEY = 'panelTheme';
 const THEMES = ['editor', 'dark', 'terminal'] as const;
@@ -85,12 +147,28 @@ export function registerPanelRestore(ctx: vscode.ExtensionContext, host: PanelHo
 }
 
 /** One panel per session: opening it again brings the open one forward. */
-export function openPanel(host: PanelHost, p: Provider, s: SessionEntry, ctx: vscode.ExtensionContext): void {
+const opening = new Set<string>();
+export async function openPanel(host: PanelHost, p: Provider, s: SessionEntry, ctx: vscode.ExtensionContext): Promise<void> {
   host.viewOpened?.(p.id, s.id, 'panel');
   const key = `${p.id}:${s.id}`;
   const open = panels.get(key);
   if (open) return open.reveal();
-  panels.set(key, new SessionPanel(key, host, p, s, ctx));
+  if (opening.has(key)) return;
+  opening.add(key);
+  try {
+    // After a reload VS Code restores a background panel only when it is first shown, so its tab can exist while
+    // `panels` does not know it yet: close that tab instead of opening the session twice.
+    const stale = vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t => ourTab(t) && t.label === s.title);
+    // A known panel with the same title could own one of those tabs: then leave them all alone.
+    if (stale.length && ![...panels.values()].some(x => x.panel.title === s.title)) await vscode.window.tabGroups.close(stale, true);
+    if (panels.has(key)) return panels.get(key)!.reveal();
+    const stacked = await stackBelow().catch(() => false);
+    if (panels.has(key)) return panels.get(key)!.reveal();
+    panels.set(key, new SessionPanel(key, host, p, s, ctx));
+    await pin();
+    if (stacked) await vscode.commands.executeCommand('workbench.action.evenEditorWidths');
+    if (placement() === 'grid') arrangeSoon();
+  } finally { opening.delete(key); }
 }
 
 /** Header and busy state follow the extension's own refresh events: no polling of its own. */
@@ -100,7 +178,9 @@ export function updatePanels(): void {
 
 export const hasPanel = (providerId: string) => [...panels.keys()].some(k => k.startsWith(providerId + ':'));
 
+let closingAll = false;
 export function disposePanels(): void {
+  closingAll = true;
   [...panels.values()].forEach(x => x.dispose());
 }
 
@@ -185,6 +265,7 @@ class SessionPanel {
     this.direct?.close();
     this.host.focusSession?.(this.p.id, this.session.id, false);
     panels.delete(this.key);
+    if (placement() === 'grid' && !closingAll) arrangeSoon();
     clearTimeout(this.debounce);
     clearInterval(this.poll);
     this.watcher?.close();

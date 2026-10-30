@@ -148,7 +148,7 @@ UI surfaces
   `codex app-server generate-ts --out <dir>` (0.164, marked experimental). QA: `demo/qa-direct.js`; a live approval /
   question run is still to do (the QA account's 5h limit was reached; the limit error itself showed in the panel).
 - **Panel placement** (`panelColumn` in panel.ts): new panels join the group of an existing panel (the active one if it
-  holds a panel) unless `panelPlacement` is `beside`; `ViewColumn.Beside` for each one squeezed every panel into a narrow column.
+  holds a panel) unless `panelPlacement` is `beside`; `ViewColumn.Beside` for each one squeezed every panel into a narrow column. `below` (`stackBelow`): focus a panel's group, `workbench.action.newGroupBelow`, open in `ViewColumn.Active`, then `evenEditorWidths` (each split halves one group). After a reload VS Code restores a background panel only when first shown, so `openPanel` closes that session's not-yet-restored tab (same title, no known panel with that title) instead of opening it twice. `grid` / *Arrange Panels in a Grid* (`arrangePanels`): `vscode.setEditorLayout` with `gridRows(n)` (pick.ts: ≤ 3 columns, even rows), then `panel.reveal(i + 1)` moves each known panel into its cell (cells are numbered row by row); in `grid` mode it reruns 150 ms after a panel opens or closes (not while all close on deactivate).
 - **Navigation and copy** (`media/panel.js`): the scrollbar marks (`change-pins`, kept name) are the user's messages;
   `#lastmsg` jumps to the last one (pending bubbles first) while it is out of view. Ctrl/Cmd+C writes the selection with
   `navigator.clipboard` (the copy event fires in VS Code's webview but its clipboard data did not arrive, seen in QA).

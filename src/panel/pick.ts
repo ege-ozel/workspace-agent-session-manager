@@ -65,3 +65,10 @@ export async function waitFor<T>(probe: () => T | undefined | Promise<T | undefi
     await new Promise(r => setTimeout(r, o.every));
   }
 }
+
+/** Panels per row of the grid layout: at most 3 side by side, rows as even as possible (6 → 3 + 3, 5 → 3 + 2, 4 → 2 + 2). */
+export function gridRows(n: number): number[] {
+  if (n <= 0) return [];
+  const rows = Math.ceil(n / 3), cols = Math.ceil(n / rows);
+  return Array.from({ length: rows }, (_, i) => Math.min(cols, n - i * cols)).filter(c => c > 0);
+}

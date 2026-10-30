@@ -93,3 +93,8 @@ test('waitFor: stops when cancelled, and a failing probe is just "not yet"', asy
   assert.strictEqual(r, undefined);
   assert.ok(n <= 3);
 });
+
+test('gridRows: up to 3 panels per row, rows as even as possible', () => {
+  const { gridRows } = require('../out/panel/pick');
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7].map(gridRows), [[], [1], [2], [3], [2, 2], [3, 2], [3, 3], [3, 3, 1]]);
+});

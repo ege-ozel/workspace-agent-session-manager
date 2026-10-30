@@ -172,6 +172,12 @@
         "icon": "$(preview)"
       },
       {
+        "command": "workspaceAgentSessions.arrangePanels",
+        "title": "Arrange Panels in a Grid",
+        "category": "Agent Sessions",
+        "icon": "$(layout)"
+      },
+      {
         "command": "workspaceAgentSessions.openActivePanel",
         "title": "Open Panel of This Terminal's Session",
         "category": "Agent Sessions",
@@ -764,8 +770,8 @@
         },
         "workspaceAgentSessions.panelPlacement": {
           "type": "string",
-          "enum": ["together", "beside"],
-          "enumDescriptions": ["New panels open as tabs in the group that already holds a panel (drag a tab to split the editor area as you like)", "Every new panel opens in a new column to the right"],
+          "enum": ["together", "beside", "below", "grid"],
+          "enumDescriptions": ["New panels open as tabs in the group that already holds a panel (drag a tab to split the editor area as you like)", "Every new panel opens in a new column to the right", "Panels stack top to bottom: every new panel opens in a new row under the panel you are in, and the rows share the height evenly", "Panels fill a grid, up to 3 side by side and rows below (6 panels = 2 rows of 3); the grid is rebuilt when a panel opens or closes"],
           "default": "together",
           "markdownDescription": "Where a new session Panel opens."
         },

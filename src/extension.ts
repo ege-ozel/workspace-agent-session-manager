@@ -7,7 +7,7 @@ import { disableLiveLimits, enableLiveLimits, liveLimitsScript, liveLimitsState,
 import { codex } from './providers/codex';
 import { norm, processParents } from './util';
 import { SavedTerminal, resumedCodex, terminalKey, codexResumeProcesses } from './terminals';
-import { PanelHost, disposePanels, hasPanel, openPanel as openSessionPanel, updatePanels, registerPanelRestore } from './panel/panel';
+import { PanelHost, arrangePanels, disposePanels, hasPanel, openPanel as openSessionPanel, updatePanels, registerPanelRestore } from './panel/panel';
 import { preferredView, SessionView } from './panel/preference';
 import { PickItem, PickSession, ago as agoFrom, pickItems, sessionKey, waitFor } from './panel/pick';
 
@@ -376,6 +376,7 @@ export function activate(ctx: vscode.ExtensionContext): Api {
       else void vscode.window.showInformationMessage('This terminal\u2019s session is not known yet: send its first message, then try again.');
     }),
     vscode.commands.registerCommand('workspaceAgentSessions.openPanelPick', openPanelPick),
+    vscode.commands.registerCommand('workspaceAgentSessions.arrangePanels', arrangePanels),
     vscode.commands.registerCommand('workspaceAgentSessions.openSessionPanel', (n: PNode) => {
       if (n?.kind === 'session') void openConversation(n.e, n.s, true);
     }),
