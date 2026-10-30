@@ -762,6 +762,13 @@
           "default": "always",
           "markdownDescription": "Windows: after a window reload, VS Code does not restore the mouse mode of a Codex terminal, so mouse moves are typed into Codex as text (`[MC…`). Restart Codex terminals started by this extension on the same conversation."
         },
+        "workspaceAgentSessions.panelPlacement": {
+          "type": "string",
+          "enum": ["together", "beside"],
+          "enumDescriptions": ["New panels open as tabs in the group that already holds a panel (drag a tab to split the editor area as you like)", "Every new panel opens in a new column to the right"],
+          "default": "together",
+          "markdownDescription": "Where a new session Panel opens."
+        },
         "workspaceAgentSessions.revealActiveRepo": {
           "type": "boolean",
           "default": false,

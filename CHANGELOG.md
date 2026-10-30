@@ -14,6 +14,7 @@
 - Panel: Claude's questions (`AskUserQuestion`) show like the terminal menu above the message box: ↑/↓, Enter, 1-9, *Type something*, *Chat about this* and Esc to cancel; a single-choice question is answered from the panel. The tool row shows the question instead of a bare name.
 - Panel: *Send now* on a message waiting in Claude's queue: stops the current reply and Claude takes the message at once (like Esc in its terminal).
 - Fixed: messages sent while Claude was working and taken into the running turn were missing from the Panel and stayed as *No delivery confirmation*; Claude records them as `queued_command` attachments, which are now read as your messages.
+- Panel: new panels open as tabs in the group that already holds a panel instead of one more column each (setting `panelPlacement`: `together` / `beside`). Drag a tab to split the editor area up / down or left / right.
 - Panel: the project (repository folder name) heads the panel in large type, with the session title beside it; the full path stays below and says *Path copied* when clicked.
 - Panel: the marks beside the scrollbar point to your messages (were code changes), and *Your last message* above the message box jumps to it while it is out of view.
 - Panel: Ctrl+C copies the selected text (the webview's own copy did not reach the clipboard) and says *Copied*.

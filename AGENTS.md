@@ -133,6 +133,8 @@ UI surfaces
   `sessions/<pid>.json` holds only `waitingFor: "input needed"`). QA without a login: `/theme` also sets `waitingFor`, and a synthetic AskUserQuestion line in the QA transcript
   makes the card appear (`demo/qa-ask-click.js`, `qa-ask-keys.js`). `Provider.sendNowInput` (Claude: Esc; QA: Esc stops
   the reply and the queued message is taken at once, Enter in the empty prompt waits for the next step) adds **Send now** to pending messages already handed to the agent's queue, only while busy and asking nothing.
+- **Panel placement** (`panelColumn` in panel.ts): new panels join the group of an existing panel (the active one if it
+  holds a panel) unless `panelPlacement` is `beside`; `ViewColumn.Beside` for each one squeezed every panel into a narrow column.
 - **Navigation and copy** (`media/panel.js`): the scrollbar marks (`change-pins`, kept name) are the user's messages;
   `#lastmsg` jumps to the last one (pending bubbles first) while it is out of view. Ctrl/Cmd+C writes the selection with
   `navigator.clipboard` (the copy event fires in VS Code's webview but its clipboard data did not arrive, seen in QA).

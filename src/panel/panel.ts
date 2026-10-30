@@ -38,6 +38,19 @@ export interface PanelHost {
 }
 
 const panels = new Map<string, SessionPanel>();
+
+/**
+ * Where a new panel opens: by default as a tab in the group that already holds a panel, so panels do not squeeze each
+ * other into ever narrower columns (the user arranges groups by dragging tabs); "beside" = a new column every time.
+ */
+function panelColumn(): vscode.ViewColumn {
+  if (vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('panelPlacement', 'together') === 'together') {
+    const active = vscode.window.tabGroups.activeTabGroup;
+    const groups = [...panels.values()].map(p => p.panel.viewColumn).filter((c): c is vscode.ViewColumn => !!c);
+    if (groups.length) return groups.includes(active.viewColumn) ? active.viewColumn : groups[groups.length - 1];
+  }
+  return vscode.ViewColumn.Beside;
+}
 const THEME_KEY = 'panelTheme';
 const THEMES = ['editor', 'dark', 'terminal'] as const;
 /** Text size per panel (by session key). `FONT_KEY` = the old size shared by all panels, the start size until a panel picks its own. */
@@ -92,7 +105,7 @@ export function disposePanels(): void {
 }
 
 class SessionPanel {
-  private readonly panel: vscode.WebviewPanel;
+  readonly panel: vscode.WebviewPanel;
   private items: ChatItem[] = [];
   private turn: TurnState = { tokens: {} };
   private next = 0;
@@ -132,7 +145,7 @@ class SessionPanel {
     this.pending = restoreDeliveries(pending ?? ctx.workspaceState?.get(PENDING_KEY + key));
     this.session = s;
     const media = vscode.Uri.joinPath(ctx.extensionUri, 'media');
-    this.panel = restored ?? vscode.window.createWebviewPanel('workspaceAgentSessions.sessionPanel', s.title, vscode.ViewColumn.Beside,
+    this.panel = restored ?? vscode.window.createWebviewPanel('workspaceAgentSessions.sessionPanel', s.title, panelColumn(),
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [media] });
     this.panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
     this.panel.title = s.title;
