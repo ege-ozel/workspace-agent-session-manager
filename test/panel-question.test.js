@@ -43,7 +43,7 @@ test('Claude answer keys: Down per option, then Enter', () => {
   assert.deepStrictEqual(claude.answerKeys(2), ['\x1b[B', '\x1b[B', '\r']);
   // "Type something" (row = options.length) takes the text before Enter.
   assert.deepStrictEqual(claude.answerKeys(3, 'Mor'), ['\x1b[B', '\x1b[B', '\x1b[B', 'Mor', '\r']);
-  assert.strictEqual(claude.sendNowInput, '\r');
+  assert.strictEqual(claude.sendNowInput, '\x1b');
 });
 
 test('a message taken into the running turn (queued_command attachment) is a user item and confirms its delivery', () => {

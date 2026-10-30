@@ -128,9 +128,14 @@ UI surfaces
   option 1, the "Other" row is a text field while focused, Down past it reaches "Chat about this"; only one
   non-multiSelect question submits without the "Submit answers" review). Esc = `interruptInput` closes it. `answer`
   re-checks the session (fresh, still waiting) and the question's item index before typing, one key per write.
-  QA without a login: `/theme` also sets `waitingFor`, and a synthetic AskUserQuestion line in the QA transcript
-  makes the card appear (`demo/qa-ask-click.js`, `qa-ask-keys.js`). `Provider.sendNowInput` (Claude: Enter in the
-  empty prompt) adds **Send now** to pending messages already handed to the agent's queue, only while busy and asking nothing.
+  **Claude does not always write the call while its menu is open**: in QA (2.1.314) one question in three was written at
+  once, the others only together with the answer, so then the panel can only say *Answer in terminal* (no other source:
+  `sessions/<pid>.json` holds only `waitingFor: "input needed"`). QA without a login: `/theme` also sets `waitingFor`, and a synthetic AskUserQuestion line in the QA transcript
+  makes the card appear (`demo/qa-ask-click.js`, `qa-ask-keys.js`). `Provider.sendNowInput` (Claude: Esc; QA: Esc stops
+  the reply and the queued message is taken at once, Enter in the empty prompt waits for the next step) adds **Send now** to pending messages already handed to the agent's queue, only while busy and asking nothing.
+- **Navigation and copy** (`media/panel.js`): the scrollbar marks (`change-pins`, kept name) are the user's messages;
+  `#lastmsg` jumps to the last one (pending bubbles first) while it is out of view. Ctrl/Cmd+C writes the selection with
+  `navigator.clipboard` (the copy event fires in VS Code's webview but its clipboard data did not arrive, seen in QA).
 - **Live working line**: `TranscriptChunk.turn` = `TurnEvent`s (start / tokens by key / step / end) from the provider
   (`claudeTurn`, `codexTurn`); the panel folds them with `applyTurn` and sends `turn: { tokens, step }` while busy.
   Claude repeats one message's `usage` on every block line (key = `message.id`); Codex writes `token_count` after each

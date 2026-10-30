@@ -583,8 +583,9 @@ export const claude: Provider = {
   // The menu opens on the first option; one question with one choice submits on Enter (no review screen). Down past
   // the options reaches "Type something" (a text field while focused), then "Chat about this"; Esc closes the menu.
   answerKeys: (row, text) => [...Array<string>(row).fill('\x1b[B'), ...(text ? [text] : []), '\r'],
-  // "Press up to edit queued messages, Enter to send them immediately".
-  sendNowInput: '\r',
+  // Esc stops the turn and Claude takes its queued messages at once (QA, 2.1.314). Enter in the empty prompt, which
+  // its hint suggests, only sends them at the next step: a reply that only writes text runs to its end first.
+  sendNowInput: '\x1b',
   terminal: (ctx, _cwd, resumeId, o = {}) => ({
     shellPath: claudeExe(ctx.extensionPath('anthropic.claude-code')),
     // Files go in the prompt as @mentions, which Claude Code reads itself.

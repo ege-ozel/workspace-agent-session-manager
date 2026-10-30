@@ -12,8 +12,11 @@
 - Faster: opening a long Claude transcript skips the API-request copies it stores without decoding them (about a third of its bytes), and the live turn state is read backwards from the end only. A 134 MB transcript opens in ~0.35 s instead of ~0.85 s.
 - Fixed: a restored Panel of another extension's provider showed "could not be restored" when that provider registered after VS Code restored the tab. Tool rows with details showed their ▸ on a line of its own.
 - Panel: Claude's questions (`AskUserQuestion`) show like the terminal menu above the message box: ↑/↓, Enter, 1-9, *Type something*, *Chat about this* and Esc to cancel; a single-choice question is answered from the panel. The tool row shows the question instead of a bare name.
-- Panel: *Send now* on a message waiting in Claude's queue (interrupts the current step, like Enter in the empty prompt).
+- Panel: *Send now* on a message waiting in Claude's queue: stops the current reply and Claude takes the message at once (like Esc in its terminal).
 - Fixed: messages sent while Claude was working and taken into the running turn were missing from the Panel and stayed as *No delivery confirmation*; Claude records them as `queued_command` attachments, which are now read as your messages.
+- Panel: the project (repository folder name) heads the panel in large type, with the session title beside it; the full path stays below and says *Path copied* when clicked.
+- Panel: the marks beside the scrollbar point to your messages (were code changes), and *Your last message* above the message box jumps to it while it is out of view.
+- Panel: Ctrl+C copies the selected text (the webview's own copy did not reach the clipboard) and says *Copied*.
 - Panel: each panel keeps its own text size (− / + changed every panel). The look button skips a look with the same background (under a dark VS Code theme the editor look and the dark design looked alike, so one click seemed to do nothing). The Send button is as tall as the message box.
 - Panel: the orange glow when a question starts only fades in and out (it repainted the whole panel on every frame).
 - Panel: an edit or write request shows as *(requested)* until its result is recorded; held messages survive closing the panel; first-run setup screens hold the first message.

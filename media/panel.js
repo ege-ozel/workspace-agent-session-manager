@@ -84,7 +84,7 @@
       status.append(copy);
       if (sendNowOk && d.status !== 'held') {
         const now = el('button', null, 'Send now');
-        now.title = 'Have the agent take its queued messages now (interrupts the current step), like Enter in its empty prompt';
+        now.title = 'Stop the current reply and have the agent take this message now (like Esc in its terminal)';
         now.onclick = () => { now.disabled = true; vscode.postMessage({ type: 'sendNow' }); };
         status.append(now);
       }
@@ -99,9 +99,10 @@
     }));
   }
 
-  // Change locations form an overview beside the main scrollbar. Nearby edits share one hit target.
+  // The user's messages form an overview beside the main scrollbar (the conversation's chapters). Nearby ones share
+  // one hit target. Class names stay "change-*" so an older host's HTML keeps working.
   const changeNodes = new Map(), pins = el('nav', 'change-pins');
-  pins.setAttribute('aria-label', 'Code changes in this conversation');
+  pins.setAttribute('aria-label', 'Your messages in this conversation');
   document.body.append(pins);
   let pinsFrame = 0;
   function paintPins() {
@@ -120,7 +121,7 @@
     pins.replaceChildren(...[...groups].map(([bucket, changes]) => {
       const pin = el('button', 'change-pin');
       pin.style.top = Math.min(height - 14, bucket * 14) + 'px';
-      pin.title = changes.slice(0, 6).map(c => c.title).join('\n') + (changes.length > 6 ? `\n+${changes.length - 6} more changes` : '');
+      pin.title = changes.slice(0, 6).map(c => c.title).join('\n') + (changes.length > 6 ? `\n+${changes.length - 6} more messages` : '');
       pin.setAttribute('aria-label', pin.title);
       pin.onclick = () => { scroll.pause(); changes[0].node.scrollIntoView({ block: 'start' }); };
       return pin;
@@ -239,10 +240,30 @@
       wrap.append(pre, btns);
     }
   }
-  // Whatever is selected goes to the clipboard as plain text, even where the webview's own copy does not.
+  // Whatever is selected goes to the clipboard as plain text. The copy event alone was not enough: in VS Code's
+  // webview it fires but its clipboard data did not arrive (seen in QA), while the Copy buttons' clipboard API works.
+  // So Ctrl/Cmd+C writes the selection through that API too, and says so.
+  const toast = el('div', 'toast');
+  toast.setAttribute('role', 'status');
+  toast.hidden = true;
+  document.body.append(toast);
+  let toastTimer = 0;
+  function flash(text) {
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 1200);
+  }
+  const inField = n => !!n && (n.tagName === 'TEXTAREA' || n.tagName === 'INPUT');
+  const selected = () => String(getSelection() || '');
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'c' || inField(document.activeElement)) return;
+    const sel = selected();
+    if (sel) void copyText(sel).then(() => flash('Copied'));
+  }, true);
   document.addEventListener('copy', e => {
-    const sel = String(getSelection() || '');
-    if (!sel || e.target === msg) return;
+    const sel = selected();
+    if (!sel || inField(e.target)) return;
     e.clipboardData.setData('text/plain', sel);
     e.preventDefault();
   });
@@ -413,11 +434,9 @@
       const frag = document.createDocumentFragment();
       for (const v of m.items) {
         const node = render(v);
-        if (v.kind === 'toolResult' && v.code?.length && !v.error) {
-          const added = v.code.filter(l => l.tone === 'add').length, removed = v.code.filter(l => l.tone === 'del').length;
-          const files = [...v.text.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(m => m[1]);
-          const title = files.length ? 'Requested patch · ' + files.slice(0, 6).join(', ') : v.text.split('\n')[0];
-          changeNodes.set(node, title + (v.text.startsWith('File · ') ? ` · ${v.code.length} lines` : ` · +${added} / −${removed} lines`) + (v.more ? ' (preview)' : ''));
+        if (v.kind === 'user') {
+          const text = node.textContent.replace(/\s+/g, ' ').trim();
+          changeNodes.set(node, text.length > 90 ? text.slice(0, 90) + '…' : text);
         }
         frag.append(node);
       }
@@ -428,6 +447,7 @@
       else list.querySelector('.empty')?.remove();
     }, m.prepend);
     schedulePins();
+    scheduleLast();
   }
 
   // A session started from here has no transcript until its first message: say where to write it.
@@ -527,14 +547,18 @@
     row.append(right);
     ag.title = [h.title, h.repo].filter(Boolean).join(' · ');
     hd.replaceChildren(row);
+    const project = el('div', 'project');
+    const repoName = h.cwd ? h.cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() : '';
+    if (repoName) { const b = el('b', null, repoName); b.title = h.cwd; project.append(b); }
+    if (h.title) { const title = el('span', 'session-name', h.title); title.title = h.title; project.append(title); }
     const context = el('div', 'session-context');
     if (h.cwd) {
       const repo = el('button', 'repo-path', h.cwd);
-      repo.title = `Copy repository path: ${h.cwd}`;
-      repo.onclick = () => void copyText(h.cwd);
+      repo.title = `Click to copy the path: ${h.cwd}`;
+      repo.onclick = () => void copyText(h.cwd).then(() => flash('Path copied'));
       context.append(repo);
     }
-    if (h.title) { const title = el('span', 'session-name', h.title); title.title = h.title; context.append(title); }
+    if (project.childNodes.length) hd.prepend(project);
     if (context.childNodes.length) hd.append(context);
     const modes = el('div', 'session-modes');
     if (h.mode) modes.append(el('span', null, h.mode + ' mode'));
@@ -570,8 +594,32 @@
 
     sendNowOk = !!m.canSendNow;
     paintPending(m.pending || []);
+    scheduleLast();
     if ($('loading')) $('loading').hidden = true;
   }
+
+  // ---- jump to the user's last message ---------------------------------------
+  let lastJump = $('lastmsg');
+  if (!lastJump) { lastJump = el('button', 'lastmsg'); lastJump.id = 'lastmsg'; lastJump.hidden = true; compose.before(lastJump); }
+  let lastFrame = 0;
+  const lastMessage = () => {
+    const mine = [...pendingBox.querySelectorAll('.pending-message')];
+    return mine[mine.length - 1] || [...list.querySelectorAll(':scope > .u')].pop();
+  };
+  function paintLast() {
+    lastFrame = 0;
+    const node = lastMessage();
+    const view = chat.getBoundingClientRect(), r = node?.getBoundingClientRect();
+    const visible = r && r.bottom > view.top + 8 && r.top < view.bottom - 8;
+    lastJump.hidden = !node || visible;
+    if (lastJump.hidden) return;
+    const text = (node.querySelector(':scope > div') || node).textContent.replace(/\s+/g, ' ').trim();
+    lastJump.textContent = (r.top >= view.bottom ? '↓ ' : '↑ ') + 'Your last message: ' + (text.length > 80 ? text.slice(0, 80) + '…' : text);
+    lastJump.title = 'Go to your last message';
+  }
+  const scheduleLast = () => { if (!lastFrame) lastFrame = requestAnimationFrame(paintLast); };
+  lastJump.onclick = () => { const node = lastMessage(); if (!node) return; scroll.pause(); node.scrollIntoView({ block: 'start' }); scheduleLast(); };
+  chat.addEventListener('scroll', scheduleLast, { passive: true });
 
   // ---- the agent's open question --------------------------------------------
   // Shown like the terminal's menu above the message box: ↑/↓ move, Enter or 1-9 pick, Esc closes the question.

@@ -72,6 +72,16 @@ button { font: inherit; color: inherit; }
 .seg button:hover { color: var(--fg); }
 .seg button.on { background: var(--btn); color: var(--btn-fg); cursor: default; }
 .sub { padding: 0 14px 7px; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project { display: flex; align-items: baseline; gap: 4px 12px; min-width: 0; padding: 8px 12px 0; }
+.project b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--efg); letter-spacing: .01em; }
+.project .session-name { font-size: 12px; }
+.toast { position: fixed; right: 18px; bottom: 76px; z-index: 30; padding: 4px 10px; border-radius: 6px; font-size: 12px;
+  background: var(--raised); color: var(--fg); border: 1px solid var(--orange); pointer-events: none; }
+.toast[hidden] { display: none; }
+.lastmsg { align-self: stretch; text-align: left; border: 1px solid var(--line); border-left: 2px solid var(--orange); border-radius: 0 6px 6px 0;
+  background: var(--raised); color: var(--fg); padding: 4px 10px; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lastmsg:hover, .lastmsg:focus-visible { border-color: var(--orange); outline: none; }
+.lastmsg[hidden] { display: none; }
 .session-context, .session-modes { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; padding: 0 12px 7px; font-size: 11px; }
 .repo-path { min-width: 0; max-width: 100%; border: 0; padding: 0; background: none; color: var(--teal-t); font: 11px var(--vscode-editor-font-family, Consolas, monospace); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: copy; }
 .session-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--yellow-t); }
@@ -104,8 +114,8 @@ button { font: inherit; color: inherit; }
 .delivery button { border: 0; padding: 0; background: none; color: var(--blue-t); cursor: pointer; }
 .change-pins { position: fixed; right: 11px; width: 12px; z-index: 2; pointer-events: none; }
 .change-pin { position: absolute; left: 0; width: 12px; height: 14px; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto; }
-.change-pin::after { content: ''; display: block; width: 6px; height: 4px; margin: auto; border-radius: 2px; background: var(--teal); }
-.change-pin:hover::after, .change-pin:focus-visible::after { width: 10px; background: var(--teal-t); }
+.change-pin::after { content: ''; display: block; width: 6px; height: 4px; margin: auto; border-radius: 2px; background: var(--orange); }
+.change-pin:hover::after, .change-pin:focus-visible::after { width: 10px; background: var(--orange-t); }
 
 .a { overflow-wrap: anywhere; }
 .a strong { color: var(--teal-t); }

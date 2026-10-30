@@ -206,8 +206,8 @@ export interface Provider {
    * `interruptInput` closes the question.
    */
   answerKeys?(row: number, text?: string): string[];
-  /** Key that sends the CLI's queued messages right away (interrupting the turn), typed into its empty prompt. */
-  sendNowInput?: '\r';
+  /** Key that makes the CLI stop the current turn and take its queued messages right away (Claude: Esc). */
+  sendNowInput?: '\x1b' | '\r';
 }
 
 export interface Api {

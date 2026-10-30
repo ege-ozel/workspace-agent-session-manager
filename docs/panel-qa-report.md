@@ -43,7 +43,11 @@ Unit tests: 169 / 169 (`npm test`).
 - Not run against Codex after its 5-hour limit was reached: the live working line (covered by unit tests on real
   rollout shapes) and the Projects **+ / ▶ / archive / delete** row for Codex.
 - macOS / Linux were not part of this run.
-- Answering a Claude question from the panel: the card's click, ↑/↓ + Enter and Esc were run in QA against Claude's
-  `/theme` menu (same waiting state, real keys into the real terminal, also after a reload); the "Type something" /
-  "Chat about this" rows and *Send now* follow Claude Code's own menu code and were not run against a live question
-  (the QA Claude login had expired).
+- Answering a Claude question from the panel: a live question was answered with ↓ + Enter in the card (`ANSWER=Green`);
+  click, ↑/↓ + Enter and Esc also against Claude's `/theme` menu, also after a reload. Claude 2.1.314 often writes the
+  question to the transcript only with the answer (2 of 3 in a timing run), and then the panel can only point to the
+  terminal; that is also why "Type something" / "Chat about this" could not be run live (Claude stopped asking after
+  the closed retries).
+- *Send now* (Esc) live: the running reply stopped and the queued message was answered within 2 s. Enter in the empty
+  prompt, as Claude's hint says, did not interrupt a text-only reply.
+- Ctrl+C in the panel (real keys): selection written through the clipboard API, *Copied* shown.
