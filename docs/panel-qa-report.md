@@ -43,5 +43,7 @@ Unit tests: 169 / 169 (`npm test`).
 - Not run against Codex after its 5-hour limit was reached: the live working line (covered by unit tests on real
   rollout shapes) and the Projects **+ / ▶ / archive / delete** row for Codex.
 - macOS / Linux were not part of this run.
-- Answering a Claude question from the panel: the card was checked in QA with a synthetic state, the keys come from
-  Claude Code's own menu code; a click against a live question was not run (the QA Claude login had expired).
+- Answering a Claude question from the panel: the card's click, ↑/↓ + Enter and Esc were run in QA against Claude's
+  `/theme` menu (same waiting state, real keys into the real terminal, also after a reload); the "Type something" /
+  "Chat about this" rows and *Send now* follow Claude Code's own menu code and were not run against a live question
+  (the QA Claude login had expired).

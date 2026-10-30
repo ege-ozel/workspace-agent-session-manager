@@ -572,8 +572,11 @@ export const claude: Provider = {
   readTranscript: readClaudeTranscript,
   queueInput: '\r',
   interruptInput: '\x1b',
-  // The menu opens on the first option; one question with one choice submits on Enter (no review screen).
-  answerKeys: index => [...Array<string>(index).fill('\x1b[B'), '\r'],
+  // The menu opens on the first option; one question with one choice submits on Enter (no review screen). Down past
+  // the options reaches "Type something" (a text field while focused), then "Chat about this"; Esc closes the menu.
+  answerKeys: (row, text) => [...Array<string>(row).fill('\x1b[B'), ...(text ? [text] : []), '\r'],
+  // "Press up to edit queued messages, Enter to send them immediately".
+  sendNowInput: '\r',
   terminal: (ctx, _cwd, resumeId, o = {}) => ({
     shellPath: claudeExe(ctx.extensionPath('anthropic.claude-code')),
     // Files go in the prompt as @mentions, which Claude Code reads itself.

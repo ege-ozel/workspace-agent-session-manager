@@ -272,7 +272,9 @@ const readyRetry = setInterval(() => {
       busySince: compacting ? s.activitySince : requestingCompact ? this.compactRequest?.at : this.busyAt,
       session: { providerId: this.p.id, id: s.id },
       waitingFor: s.waitingFor, canSend: true, resumes: resumable,
-      question: question && { ...question, pickable: question.pickable && !!this.p.answerKeys && !!t && st.canSend && !this.resumeNeedsReady },
+      question: question && { ...question, pickable: question.pickable && !!this.p.answerKeys && !!t && st.canSend && !this.resumeNeedsReady,
+        cancelable: !!this.p.answerKeys && !!this.p.interruptInput && !!t && st.canSend && !this.resumeNeedsReady },
+      canSendNow: !!this.p.sendNowInput && !!t && st.canSend && !st.hold && !!s.live && !!s.busy && !this.resumeNeedsReady,
       canResume: !this.resumeNeedsReady && (resumable || !st.canSend && !!this.p.terminal),
       canInterrupt: !!this.p.interruptInput && !!t && st.canSend && !!s.live && !!s.busy && !st.hold && !this.resumeNeedsReady,
       canConnect: !t && !!this.host.connectTerminal && (this.host.canConnectTerminal?.(this.p.id) ?? true), resumeNeedsReady: this.resumeNeedsReady,
@@ -431,22 +433,44 @@ const readyRetry = setInterval(() => {
     } catch { /* no verified connection: do not send a control key to a shell or dialog */ }
   }
 
+  /** Has the CLI send its queued messages now (interrupting the turn), after a fresh check that it is busy and asks nothing. */
+  private async sendNow() {
+    const key = this.p.sendNowInput;
+    if (!key || this.typing || this.flushing || this.resumeNeedsReady || this.disposed) return;
+    this.typing = true;
+    try {
+      const fresh = await this.host.fresh(this.p.id, this.session.id);
+      const { t, st } = this.sendStateOf(fresh);
+      if (fresh?.live && fresh.busy && !fresh.waitingFor && t && st.canSend && !st.hold && !this.disposed) t.sendText(key, false);
+    } catch { /* no verified connection: type nothing */ } finally {
+      this.typing = false;
+      this.postState();
+    }
+  }
+
   /** Picks an option of the agent's open question in its terminal menu, after checking it is still that question. */
-  private async answer(ref: unknown, index: unknown) {
+  private async answer(ref: unknown, row: unknown, typed: unknown, cancel = false) {
     const keys = this.p.answerKeys;
-    if (!keys || this.typing || this.flushing || this.resumeNeedsReady || this.disposed) return;
+    if (!keys || this.typing || this.resumeNeedsReady || this.disposed) {
+      this.post({ type: 'answerRefused', text: 'The panel is busy sending. Try again in a moment, or answer in the terminal.' });
+      return;
+    }
     this.typing = true;
     try {
       const fresh = await this.host.fresh(this.p.id, this.session.id);
       const q = openQuestion(this.items);
       const { t, st } = this.sendStateOf(fresh);
       const n = q?.pickable ? q.questions[0].options.length : 0;
-      if (!fresh?.live || !fresh.waitingFor || !t || !st.canSend || q?.ref !== ref || !Number.isInteger(index) || (index as number) < 0 || (index as number) >= n || this.disposed) {
+      const text = typeof typed === 'string' ? terminalText(typed.replace(/\s+/g, ' ').trim()) : '';
+      const ok = cancel ? !!q && !!this.p.interruptInput
+        : Number.isInteger(row) && (row as number) >= 0 && (row as number) <= n + 1 && (row !== n || !!text) && n > 0;
+      if (!fresh?.live || !fresh.waitingFor || !t || !st.canSend || q?.ref !== ref || !ok || this.disposed) {
         this.post({ type: 'answerRefused', text: 'The question changed or is no longer open. Answer it in the terminal.' });
         return;
       }
       // One key per write with a gap: the menu reads each as its own keystroke.
-      for (const k of keys(index as number)) { t.sendText(k, false); await new Promise(r => setTimeout(r, 80)); }
+      const seq = cancel ? [this.p.interruptInput!] : keys(row as number, row === n ? text : undefined);
+      for (const k of seq) { t.sendText(k, false); await new Promise(r => setTimeout(r, 80)); }
     } catch {
       this.post({ type: 'answerRefused', text: 'Could not reach the terminal. Answer the question there.' });
     } finally {
@@ -565,7 +589,13 @@ const readyRetry = setInterval(() => {
         void this.interrupt();
         break;
       case 'answer':
-        void this.answer(m.ref, m.index);
+        void this.answer(m.ref, m.index, m.text);
+        break;
+      case 'answerCancel':
+        void this.answer(m.ref, undefined, undefined, true);
+        break;
+      case 'sendNow':
+        void this.sendNow();
         break;
       case 'openText': {
         const item = Number.isInteger(m.ref) ? this.items[m.ref] : undefined;

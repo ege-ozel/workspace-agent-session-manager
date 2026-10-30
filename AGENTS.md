@@ -122,10 +122,15 @@ UI surfaces
   writes in 300 ms batches rather than waiting for writing to stop (5 s fallback poll).
   Slash suggestions above the input come from `Provider.slashCommands`; no live agent menu API or plugin command discovery.
 - **Agent questions** (`openQuestion` in view-model.ts): while `waitingFor` is set and the newest tool call is an
-  unanswered `AskUserQuestion`, the panel shows it. `Provider.answerKeys(index)` makes one single-choice question
-  clickable; Claude: Down × index, Enter (read from the 2.1.x binary: the menu opens on option 1, digits only move the
-  cursor in the preview variant, and only one non-multiSelect question submits without the "Submit answers" review).
-  `answer` re-checks the session (fresh, still waiting) and the question's item index before typing, one key per write.
+  unanswered `AskUserQuestion`, the panel shows it like the terminal menu (↑/↓, Enter, 1-9, Esc; rows = options,
+  "Type something", "Chat about this"). `Provider.answerKeys(row, text?)` makes one single-choice question answerable;
+  Claude: Down × row, the typed text on the "Type something" row, Enter (read from the 2.1.x binary: the menu opens on
+  option 1, the "Other" row is a text field while focused, Down past it reaches "Chat about this"; only one
+  non-multiSelect question submits without the "Submit answers" review). Esc = `interruptInput` closes it. `answer`
+  re-checks the session (fresh, still waiting) and the question's item index before typing, one key per write.
+  QA without a login: `/theme` also sets `waitingFor`, and a synthetic AskUserQuestion line in the QA transcript
+  makes the card appear (`demo/qa-ask-click.js`, `qa-ask-keys.js`). `Provider.sendNowInput` (Claude: Enter in the
+  empty prompt) adds **Send now** to pending messages already handed to the agent's queue, only while busy and asking nothing.
 - **Live working line**: `TranscriptChunk.turn` = `TurnEvent`s (start / tokens by key / step / end) from the provider
   (`claudeTurn`, `codexTurn`); the panel folds them with `applyTurn` and sends `turn: { tokens, step }` while busy.
   Claude repeats one message's `usage` on every block line (key = `message.id`); Codex writes `token_count` after each

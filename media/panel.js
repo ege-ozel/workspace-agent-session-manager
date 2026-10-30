@@ -62,6 +62,7 @@
   control('interrupt', 'Esc to interrupt', live);
   for (const [id, label] of [['connect', 'Connect terminal'], ['resumeReady', 'Continue in panel'], ['resumeTerminal', 'Open terminal']]) control(id, label, ro);
 
+  let sendNowOk = false;
   function paintPending(messages) {
     pendingBox.replaceChildren(...messages.map(d => {
       const bubble = el('div', 'u pending-message');
@@ -81,6 +82,12 @@
       copy.title = 'Copy this text for editing; this does not send it again';
       copy.onclick = () => vscode.postMessage({ type: 'recover', id: d.id });
       status.append(copy);
+      if (sendNowOk && d.status !== 'held') {
+        const now = el('button', null, 'Send now');
+        now.title = 'Have the agent take its queued messages now (interrupts the current step), like Enter in its empty prompt';
+        now.onclick = () => { now.disabled = true; vscode.postMessage({ type: 'sendNow' }); };
+        status.append(now);
+      }
       {
         const cancel = el('button', null, d.status === 'held' ? 'Cancel' : 'Dismiss');
         cancel.title = d.status === 'held' ? 'Cancel before sending and restore the text' : 'Dismiss this notice; messages already in the agent are unaffected';
@@ -532,7 +539,7 @@
       setTimeout(() => document.body.classList.remove('pulse'), 1700);
     }
     document.body.classList.toggle('waiting', waiting);
-    wait.hidden = !waiting;
+    wait.hidden = !waiting || !!m.question;   // the question card says it all
     $('why').textContent = m.waitingFor || '';
     paintQuestion(m.question);
 
@@ -547,21 +554,32 @@
     $('resumeReady').hidden = !m.resumeNeedsReady;
     $('resumeTerminal').hidden = !m.resumeNeedsReady;
 
+    sendNowOk = !!m.canSendNow;
     paintPending(m.pending || []);
     if ($('loading')) $('loading').hidden = true;
   }
 
   // ---- the agent's open question --------------------------------------------
-  // Shown with its options above the message box; one single-choice question is answered by a click.
+  // Shown like the terminal's menu above the message box: ↑/↓ move, Enter or 1-9 pick, Esc closes the question.
+  // One single-choice question is answered from here; the host types the same keys into the terminal.
   let question = $('question');
   if (!question) { question = el('div', 'question'); question.id = 'question'; question.hidden = true; wait.after(question); }
   let questionKey = '';
   function paintQuestion(q) {
     const key = q ? JSON.stringify(q) : '';
     if (key === questionKey) return;
+    const hadFocus = question.contains(document.activeElement);
     questionKey = key;
     question.hidden = !q;
-    if (!q) { question.replaceChildren(); return; }
+    if (!q) { question.replaceChildren(); if (hadFocus) msg.focus(); return; }
+    const note = el('div', 'q-note', q.pickable ? '' : 'Several questions or several choices: answer in the terminal.');
+    const rows = [];
+    const lock = (b, text) => {
+      for (const x of rows) x.disabled = true;
+      if (b) b.classList.add('picked');
+      note.textContent = text;
+    };
+    const pick = (row, text) => { lock(rows[row], 'Answering in the terminal…'); vscode.postMessage({ type: 'answer', ref: q.ref, index: row, text }); };
     const parts = [];
     for (const one of q.questions) {
       const head = el('div', 'q-head');
@@ -572,21 +590,51 @@
         const b = el(q.pickable ? 'button' : 'div', 'q-option');
         b.append(el('span', 'q-label', (i + 1) + '. ' + o.label));
         if (o.description) b.append(el('span', 'q-desc', o.description));
-        if (q.pickable) {
-          b.title = 'Pick this answer in the terminal';
-          b.onclick = () => {
-            for (const x of opts.querySelectorAll('button')) x.disabled = true;
-            b.classList.add('picked');
-            note.textContent = 'Answering in the terminal…';
-            vscode.postMessage({ type: 'answer', ref: q.ref, index: i });
-          };
-        }
+        if (q.pickable) { b.onclick = () => pick(i); rows.push(b); }
         opts.append(b);
       });
+      if (q.pickable) {
+        const n = one.options.length;
+        const other = el('input', 'q-option q-other');
+        other.type = 'text';
+        other.placeholder = (n + 1) + '. Type something…';
+        other.setAttribute('aria-label', 'Type your own answer, Enter sends it');
+        other.onkeydown = e => {
+          if (e.key === 'Enter' && other.value.trim()) { e.preventDefault(); e.stopPropagation(); pick(n, other.value); }
+        };
+        const chat = el('button', 'q-option q-chat');
+        chat.append(el('span', 'q-label', (n + 2) + '. Chat about this'));
+        chat.title = 'Close the menu and talk it through with the agent';
+        chat.onclick = () => pick(n + 1);
+        rows.push(other, chat);
+        opts.append(other, chat);
+      }
       parts.push(head, opts);
     }
-    const note = el('div', 'q-note', q.pickable ? '' : 'Several questions or several choices: answer in the terminal.');
-    question.replaceChildren(...parts, note);
+    const foot = el('div', 'q-foot');
+    if (q.pickable) foot.append(el('span', 'q-keys', 'Enter to select · ↑/↓ to navigate · Esc to cancel'));
+    if (q.cancelable) {
+      const esc = el('button', 'q-esc', 'Esc · Cancel');
+      esc.title = 'Close the question in the terminal (like Esc there)';
+      esc.onclick = () => { lock(null, 'Closing the question…'); vscode.postMessage({ type: 'answerCancel', ref: q.ref }); };
+      foot.append(esc);
+    }
+    question.onkeydown = e => {
+      const at = rows.indexOf(document.activeElement);
+      const typing = document.activeElement?.tagName === 'INPUT';
+      if (e.key === 'Escape' && q.cancelable) { e.preventDefault(); foot.querySelector('.q-esc')?.click(); }
+      else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length) {
+        e.preventDefault();
+        rows[Math.max(0, Math.min(rows.length - 1, at < 0 ? 0 : at + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+      } else if (!typing && /^[1-9]$/.test(e.key) && rows[+e.key - 1]) {
+        e.preventDefault();
+        const r = rows[+e.key - 1];
+        if (r.tagName === 'INPUT') r.focus(); else r.click();
+      }
+    };
+    question.replaceChildren(...parts, foot, note);
+    // Like the terminal: the menu has the keyboard, unless the user is in the middle of a message.
+    if (rows.length && (hadFocus || document.activeElement !== msg || !msg.value)) rows[0].focus({ preventScroll: true });
   }
 
   // ---- message box -----------------------------------------------------------
@@ -746,7 +794,7 @@
     // The host would not type it (the terminal moved or closed meanwhile): give the text back.
     else if (m.type === 'answerRefused') {
       questionKey = '';
-      for (const x of question.querySelectorAll('button')) { x.disabled = false; x.classList.remove('picked'); }
+      for (const x of question.querySelectorAll('button, input')) { x.disabled = false; x.classList.remove('picked'); }
       const n = question.querySelector('.q-note'); if (n) n.textContent = String(m.text || '');
     }
     else if (m.type === 'rejected') { showActivity(''); msg.value = [m.text, msg.value].filter(Boolean).join('\n\n'); grow(); saveDraft(); }

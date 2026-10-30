@@ -201,9 +201,13 @@ export interface Provider {
   interruptInput?: '\x1b' | '\x03';
   /**
    * Enables answering the agent's open question (`AskUserQuestion` tool call, one single-choice question) from the
-   * Panel: the keys, one string per keystroke, that pick option `index` in the agent's menu and submit it.
+   * Panel: the keys, one string per keystroke, that pick `row` in the agent's menu and submit it. Rows: the options,
+   * then "Type something" (`options.length`, with `text`), then "Chat about this" (`options.length + 1`).
+   * `interruptInput` closes the question.
    */
-  answerKeys?(index: number): string[];
+  answerKeys?(row: number, text?: string): string[];
+  /** Key that sends the CLI's queued messages right away (interrupting the turn), typed into its empty prompt. */
+  sendNowInput?: '\r';
 }
 
 export interface Api {
