@@ -27,6 +27,9 @@ process.stdin.setEncoding('utf8').on('data', d => {
         out({ method: 'error', params: { threadId: T, turnId: id, willRetry: false, error: { message: 'You have hit your usage limit.' } } });
         out({ method: 'turn/completed', params: { threadId: T, turn: { id, status: 'failed', error: { message: 'You have hit your usage limit.' } } } });
         out({ method: 'thread/status/changed', params: { threadId: T, status: { type: 'idle' } } });
+      } else if (text === 'two') {
+        out({ id: 21, method: 'item/commandExecution/requestApproval', params: { threadId: T, turnId: id, itemId: 'a', command: 'first' } });
+        out({ id: 22, method: 'item/commandExecution/requestApproval', params: { threadId: T, turnId: id, itemId: 'b', command: 'second' } });
       } else if (text === 'perm') out({ id: 9, method: 'item/permissions/requestApproval', params: { threadId: T } });
     } else if (m.method === 'turn/steer') out({ id: m.id, result: { turnId: m.params.expectedTurnId } });
     else if (m.method === 'turn/interrupt') {

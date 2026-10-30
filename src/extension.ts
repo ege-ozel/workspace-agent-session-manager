@@ -7,7 +7,7 @@ import { disableLiveLimits, enableLiveLimits, liveLimitsScript, liveLimitsState,
 import { codex } from './providers/codex';
 import { norm, processParents } from './util';
 import { SavedTerminal, resumedCodex, terminalKey, codexResumeProcesses } from './terminals';
-import { PanelHost, arrangePanels, disposePanels, hasPanel, openPanel as openSessionPanel, updatePanels, registerPanelRestore } from './panel/panel';
+import { PanelHost, arrangePanels, directPanel, disposePanels, hasPanel, openPanel as openSessionPanel, updatePanels, registerPanelRestore } from './panel/panel';
 import { preferredView, SessionView } from './panel/preference';
 import { PickItem, PickSession, ago as agoFrom, pickItems, sessionKey, waitFor } from './panel/pick';
 
@@ -372,7 +372,7 @@ export function activate(ctx: vscode.ExtensionContext): Api {
       const t = vscode.window.activeTerminal;
       const info = t && launched.get(t);
       const s = info?.sessionId ? sessionOf(info.e.p.id, info.sessionId) : undefined;
-      if (info && s && info.e.p.readTranscript) openSessionPanel(panelHost, info.e.p, s, extCtx);
+      if (info && s && info.e.p.readTranscript) void openSessionPanel(panelHost, info.e.p, s, extCtx);
       else void vscode.window.showInformationMessage('This terminal\u2019s session is not known yet: send its first message, then try again.');
     }),
     vscode.commands.registerCommand('workspaceAgentSessions.openPanelPick', openPanelPick),
@@ -434,7 +434,7 @@ async function openPanelPick() {
     const it = qp.selectedItems[0]?.item;
     qp.hide();
     const e = it && entries.get(it.providerId);
-    if (it && e?.p.readTranscript) openSessionPanel(panelHost, e.p, it.s, extCtx);
+    if (it && e?.p.readTranscript) void openSessionPanel(panelHost, e.p, it.s, extCtx);
   });
   let closed = false;
   qp.onDidHide(() => { closed = true; qp.dispose(); });
@@ -540,9 +540,10 @@ async function openConversation(e: Entry, s: SessionEntry, ask = false) {
     rememberView(e.p.id, s.id, view);
   }
   if (view === 'panel') {
-    openSessionPanel(panelHost, e.p, s, extCtx);
+    void openSessionPanel(panelHost, e.p, s, extCtx);
     return;
   }
+  if (heldByPanel(e, s)) return;
   const t = windowTerminalFor(s);
   if (t) { rememberView(e.p.id, s.id, 'terminal'); t.show(); }
   else if (e.p.terminal && (!s.live || ask)) launch(e, s.cwd, s);
@@ -952,7 +953,17 @@ function terminalName(base: string): string {
   for (let n = 2; ; n++) if (!taken.has(`${base} #${n}`)) return `${base} #${n}`;
 }
 
+/** A panel runs this session without a terminal and holds its thread: a terminal resume would be a second writer. */
+function heldByPanel(e: Entry, s: SessionEntry): boolean {
+  const held = directPanel(e.p.id, s.id);
+  if (!held) return false;
+  held.reveal();
+  void vscode.window.showInformationMessage('This conversation runs in its panel without a terminal. Choose "Use terminal instead" there first.');
+  return true;
+}
+
 function launch(e: Entry, cwd: string | undefined, s?: SessionEntry, options?: LaunchOptions, background = false): { t: vscode.Terminal; info: Launched } | undefined {
+  if (s && heldByPanel(e, s)) return;
   // Claude Code writes a transcript only once the first message is sent. Resuming a session without one makes the
   // CLI exit at once ("terminated with exit code 1"), so say why instead.
   if (s?.file && !fs.existsSync(s.file)) {
@@ -1000,7 +1011,7 @@ async function panelWhenKnown({ t, info }: { t: vscode.Terminal; info: Launched 
     const hit = info.sessionId ? info.e.open?.find(x => x.id === info.sessionId) : undefined;
     return hit && (hit.pid === undefined || hit.pid === info.pid) ? hit : undefined;
   }, { every: 1500, timeout: 60_000, cancelled: gone });
-  if (s && !gone() && info.e.p.readTranscript) openSessionPanel(panelHost, info.e.p, s, extCtx);
+  if (s && !gone() && info.e.p.readTranscript) void openSessionPanel(panelHost, info.e.p, s, extCtx);
 }
 
 /** Closes the terminal we started for a session and resumes it in a fresh one (clears a garbled terminal state). */

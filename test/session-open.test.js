@@ -9,14 +9,18 @@ assert.ok(start >= 0 && end > start);
 
 function fixture() {
   const calls = [], s = { id: 'A', title: 'Title', cwd: '/repo', live: true }, e = { p: { id: 'test', readTranscript() {}, terminal() {} } };
-  let choice = 'panel', terminal;
+  let choice = 'panel', terminal, held = false;
   const scope = { preference_1: { preferredView }, sessionViews: { 'test:A': 'terminal' }, panelHost: {}, extCtx: {},
-    vscode: { window: { async showQuickPick(items) { calls.push(['pick', items.map(i => i.view)]); return items.find(i => i.view === choice); } } },
-    panel_1: { openPanel() { calls.push(['panel']); } }, windowTerminalFor: () => terminal,
+    vscode: { window: { showInformationMessage() { calls.push(['info']); }, async showQuickPick(items) { calls.push(['pick', items.map(i => i.view)]); return items.find(i => i.view === choice); } } },
+    panel_1: { openPanel() { calls.push(['panel']); }, directPanel: () => held && { reveal() { calls.push(['reveal panel']); } } },
+    windowTerminalFor: () => terminal,
     rememberView: (provider, id, view) => { scope.sessionViews[`${provider}:${id}`] = view; },
     launch() { calls.push(['launch']); }, showDetails() { calls.push(['details']); } };
-  vm.runInNewContext(source.slice(start, end) + '\nthis.open = openConversation;', scope);
-  return { scope, calls, s, e, choose: value => choice = value, terminal: value => terminal = value };
+  // heldByPanel is the real one, cut from the same build output.
+  const held0 = source.indexOf('function heldByPanel('), held1 = source.indexOf('\nfunction launch(', held0);
+  assert.ok(held0 >= 0 && held1 > held0);
+  vm.runInNewContext(source.slice(start, end) + source.slice(held0, held1) + '\nthis.open = openConversation;', scope);
+  return { scope, calls, s, e, choose: value => choice = value, terminal: value => terminal = value, hold: () => held = true };
 }
 
 test('Projects asks on every open and lists the last choice first', async () => {
@@ -47,4 +51,10 @@ test('other entry points retain the saved choice without an extra picker or dupl
   const f = fixture();
   await f.scope.open(f.e, f.s);
   assert.deepEqual(f.calls, [['details']]);
+});
+
+test('a session its panel runs without a terminal is not resumed in a terminal as well', async () => {
+  const f = fixture(); f.choose('terminal'); f.hold();
+  await f.scope.open(f.e, f.s, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.calls)).slice(1), [['reveal panel'], ['info']]);
 });

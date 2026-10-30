@@ -17,7 +17,11 @@ const APPROVE = [
 export class CodexApp implements DirectSession {
   state: DirectSession['state'] = 'starting';
   error?: string;
-  private open?: Open;
+  /** Server requests waiting for the user, oldest first: the panel shows one, each gets its own reply. */
+  private queue: Open[] = [];
+  private get open(): Open | undefined { return this.queue[0]; }
+  private lastDone?: string;
+  private exited?: Promise<void>;
   private turnId?: string;
   private proc?: ChildProcess;
   private buf = '';
@@ -39,8 +43,12 @@ export class CodexApp implements DirectSession {
 
   private async start(exe: string, args: string[], env: NodeJS.ProcessEnv, cwd?: string) {
     try {
-      const p = spawn(exe, args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      // A bare `codex` on Windows is usually npm's codex.cmd, which only a shell can start (as runCodexOnSession does).
+      const p = spawn(exe, args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], shell: exe === 'codex' && process.platform === 'win32' });
       this.proc = p;
+      this.exited = new Promise(r => { p.once('exit', () => r()); p.once('error', () => r()); });
+      // A write racing the process's exit fails on the pipe: 'exit' reports it, this only keeps it from throwing.
+      p.stdin!.on('error', () => {});
       p.stdout!.setEncoding('utf8').on('data', d => this.data(d));
       p.stderr!.on('data', () => { /* warnings; errors arrive as JSON */ });
       p.on('error', e => this.end('Could not start Codex: ' + e.message));
@@ -60,7 +68,7 @@ export class CodexApp implements DirectSession {
     if (this.state === 'closed') return;
     this.state = 'closed';
     if (error) this.error = error;
-    this.open = undefined;
+    this.queue = [];
     for (const c of this.calls.values()) c.reject(new Error(error ?? 'closed'));
     this.calls.clear();
     this.changed();
@@ -105,22 +113,23 @@ export class CodexApp implements DirectSession {
       case 'thread/status/changed': this.status(p.status); break;
       case 'turn/started': this.turnId = p.turn?.id; this.error = undefined; this.changed(); break;
       case 'turn/completed':
+        this.lastDone = p.turn?.id;
         if (p.turn?.id === this.turnId) this.turnId = undefined;
         if (p.turn?.error?.message) this.error = p.turn.error.message;
         this.changed();
         break;
       case 'error': if (!p.willRetry && p.error?.message) { this.error = p.error.message; this.changed(); } break;
-      case 'serverRequest/resolved': if (this.open && this.open.id === p.requestId) { this.open = undefined; this.changed(); } break;
+      case 'serverRequest/resolved': this.drop(p.requestId); break;
     }
   }
 
   private serverRequest(id: number | string, method: string, p: any) {
-    const reply = (result: unknown) => { this.write({ id, result }); if (this.open?.id === id) this.open = undefined; this.changed(); };
+    const reply = (result: unknown) => { this.write({ id, result }); this.drop(id); };
     const ref = `${method}:${id}`;
     const approval = (question: string, detail?: string) => {
-      this.open = { id, ref, kind: 'approval', other: false,
+      this.queue.push({ id, ref, kind: 'approval', other: false,
         questions: [{ header: 'Approval', question, options: APPROVE.map((o, i) => ({ label: o.label, description: i === 0 ? detail : undefined })) }],
-        reply: c => reply({ decision: typeof c === 'number' ? APPROVE[c]?.decision ?? 'decline' : 'cancel' }) };
+        reply: c => reply({ decision: typeof c === 'number' ? APPROVE[c]?.decision ?? 'decline' : 'cancel' }) });
       this.changed();
     };
     if (p.threadId && p.threadId !== this.thread) return this.write({ id, error: { code: -32601, message: 'Not this thread' } });
@@ -131,14 +140,14 @@ export class CodexApp implements DirectSession {
         return approval('Apply these file changes?', [p.reason, p.grantRoot && `Write access under ${p.grantRoot}`].filter(Boolean).join('\n') || undefined);
       case 'item/tool/requestUserInput': {
         const qs: any[] = Array.isArray(p.questions) ? p.questions : [];
-        this.open = { id, ref, kind: 'question', other: qs.length === 1 && (qs[0].isOther || !qs[0].options?.length),
+        this.queue.push({ id, ref, kind: 'question', other: qs.length === 1 && (qs[0].isOther || !qs[0].options?.length),
           questions: qs.map(q => ({ header: q.header || undefined, question: String(q.question ?? ''),
             options: (q.options ?? []).map((o: any) => ({ label: String(o.label ?? ''), description: o.description || undefined })) })),
           // No answers = "continue with your best judgment" in Codex's own instructions for this tool.
           reply: c => {
             const q = qs[0], text = typeof c === 'number' ? q?.options?.[c]?.label : c;
             reply({ answers: q && text !== undefined && qs.length === 1 ? { [q.id]: { answers: [text] } } : {} });
-          } };
+          } });
         return this.changed();
       }
       default:
@@ -156,7 +165,8 @@ export class CodexApp implements DirectSession {
       try { await this.call('turn/steer', { threadId: this.thread, input, expectedTurnId: this.turnId }); return; } catch { /* turn just ended */ }
     }
     const r = await this.call('turn/start', { threadId: this.thread, input });
-    if (r?.turn?.id && r.turn.status === 'inProgress') this.turnId = r.turn.id;
+    // The same stdout chunk can already have ended this turn (a usage limit ends it at once).
+    if (r?.turn?.id && r.turn.status === 'inProgress' && r.turn.id !== this.lastDone) this.turnId = r.turn.id;
   }
 
   async interrupt() {
@@ -170,10 +180,20 @@ export class CodexApp implements DirectSession {
     return true;
   }
 
+  /** Closing stdin lets Codex end on its own (about 60 ms, seen in QA) and stop what it runs; killing it would not. */
   close() {
     this.closing = true;
-    this.proc?.stdin?.end();
-    this.proc?.kill();
+    const p = this.proc;
+    p?.stdin?.end();
+    if (p && p.exitCode === null) setTimeout(() => { if (p.exitCode === null) p.kill(); }, 3000).unref();
     this.end();
+    return this.exited ?? Promise.resolve();
+  }
+
+  private drop(id: number | string) {
+    const at = this.queue.findIndex(o => o.id === id);
+    if (at < 0) return;
+    this.queue.splice(at, 1);
+    this.changed();
   }
 }

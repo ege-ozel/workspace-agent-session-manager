@@ -108,3 +108,16 @@ test('a process that cannot start ends closed with the reason', async () => {
   assert.match(app.error, /Could not/);
   await assert.rejects(app.send('x'));
 });
+
+test('two requests at once are shown one after the other and each gets its own reply; close waits for the exit', async () => {
+  const { app, sent } = open();
+  await app.send('two');
+  await until(() => app.request && /first/.test(app.request.questions[0].options[0].description));
+  app.answer(app.request.ref, 0);
+  await until(() => app.request && /second/.test(app.request.questions[0].options[0].description));
+  app.answer(app.request.ref, 2);
+  await until(() => sent().some(m => m.id === 22));
+  assert.deepStrictEqual(sent().filter(m => m.id === 21 || m.id === 22).map(m => m.result.decision), ['accept', 'decline']);
+  await app.close();
+  assert.strictEqual(app.state, 'closed');
+});

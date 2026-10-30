@@ -45,14 +45,14 @@ const panels = new Map<string, SessionPanel>();
  * "below" = a new row under a panel, so panels stack top to bottom (see `stackBelow`).
  */
 function panelColumn(): vscode.ViewColumn {
-  const placement = vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('panelPlacement', 'together');
-  if (placement === 'grid') return panels.size ? vscode.ViewColumn.Active : vscode.ViewColumn.Beside;
-  if (placement === 'together') {
+  const where = placement();
+  if (where === 'grid') return panels.size ? vscode.ViewColumn.Active : vscode.ViewColumn.Beside;
+  if (where === 'together') {
     const active = vscode.window.tabGroups.activeTabGroup;
     const groups = [...panels.values()].map(p => p.panel.viewColumn).filter((c): c is vscode.ViewColumn => !!c);
     if (groups.length) return groups.includes(active.viewColumn) ? active.viewColumn : groups[groups.length - 1];
   }
-  return placement === 'below' && panels.size ? vscode.ViewColumn.Active : vscode.ViewColumn.Beside;
+  return where === 'below' && panels.size ? vscode.ViewColumn.Active : vscode.ViewColumn.Beside;
 }
 
 const placement = () => vscode.workspace.getConfiguration('workspaceAgentSessions').get<string>('panelPlacement', 'together');
@@ -62,6 +62,7 @@ const placement = () => vscode.workspace.getConfiguration('workspaceAgentSession
  * window knows into its own cell, in the order they were opened. Other editors stay where VS Code merges them.
  */
 export async function arrangePanels(): Promise<number> {
+  const editor = vscode.window.activeTextEditor?.document;
   await restoreHidden();
   const list = [...panels.values()];
   if (!list.length) return 0;
@@ -73,6 +74,9 @@ export async function arrangePanels(): Promise<number> {
   // A moved webview lands as a preview tab, which the next editor opened in its group replaces: pin each one.
   for (const [i, p] of list.entries()) { p.panel.reveal(i + 1, false); await pin(); }
   active?.panel.reveal(active.panel.viewColumn, false);
+  // Moving and pinning focuses each panel; give focus back to the file the user was typing in.
+  const home = editor && vscode.window.tabGroups.all.find(g => g.tabs.some(t => t.input instanceof vscode.TabInputText && t.input.uri.toString() === editor.uri.toString()));
+  if (home) await vscode.window.showTextDocument(editor!, { viewColumn: home.viewColumn, preserveFocus: false }).then(undefined, () => undefined);
   return list.length;
 }
 const pin = () => vscode.commands.executeCommand('workbench.action.keepEditor').then(undefined, () => undefined);
@@ -82,16 +86,20 @@ const ourTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputWebview && t
  * After a reload VS Code restores a background panel only when it is first shown, and until then it cannot be moved.
  * Show each such tab once (its group, then its index) and wait for the restore to register it.
  */
-async function restoreHidden(): Promise<void> {
-  const known = new Set([...panels.values()].map(p => p.panel.title));
-  const hidden = vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t => ourTab(t) && !known.has(t.label));
+const unrestorable = new Set<string>();
+const bare = (label: string) => label.replace(/^● /, '');
+async function restoreHidden(match: (label: string) => boolean = () => true): Promise<void> {
+  const known = new Set([...panels.values()].map(p => bare(p.panel.title)));
+  const hidden = vscode.window.tabGroups.all.flatMap(g => g.tabs)
+    .filter(t => ourTab(t) && !known.has(bare(t.label)) && !unrestorable.has(t.label) && match(bare(t.label)));
   for (const t of hidden) {
     const g = vscode.window.tabGroups.all.indexOf(t.group);
     if (g < 0 || g >= GROUP_FOCUS.length) continue;
     const before = panels.size;
     await vscode.commands.executeCommand(`workbench.action.focus${GROUP_FOCUS[g]}EditorGroup`);
     await vscode.commands.executeCommand('workbench.action.openEditorAtIndex', t.group.tabs.indexOf(t));
-    await waitFor(() => panels.size > before || undefined, { every: 50, timeout: 3000 });
+    // A tab VS Code could not restore (its session is gone) never registers: do not wait on it again.
+    if (!await waitFor(() => panels.size > before || undefined, { every: 50, timeout: 3000 })) { unrestorable.add(t.label); continue; }
     await pin();
   }
 }
@@ -157,10 +165,9 @@ export async function openPanel(host: PanelHost, p: Provider, s: SessionEntry, c
   opening.add(key);
   try {
     // After a reload VS Code restores a background panel only when it is first shown, so its tab can exist while
-    // `panels` does not know it yet: close that tab instead of opening the session twice.
-    const stale = vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t => ourTab(t) && t.label === s.title);
-    // A known panel with the same title could own one of those tabs: then leave them all alone.
-    if (stale.length && ![...panels.values()].some(x => x.panel.title === s.title)) await vscode.window.tabGroups.close(stale, true);
+    // `panels` does not know it yet. Show the tabs with this title once: if one is this session, it registers itself.
+    // (A title can be shared by two sessions, so never close by title.)
+    await restoreHidden(label => label === s.title);
     if (panels.has(key)) return panels.get(key)!.reveal();
     const stacked = await stackBelow().catch(() => false);
     if (panels.has(key)) return panels.get(key)!.reveal();
@@ -177,6 +184,11 @@ export function updatePanels(): void {
 }
 
 export const hasPanel = (providerId: string) => [...panels.keys()].some(k => k.startsWith(providerId + ':'));
+/** The panel that runs this session without a terminal (it holds the thread: a terminal resume would be a second writer). */
+export function directPanel(providerId: string, id: string): { reveal(): void } | undefined {
+  const p = panels.get(`${providerId}:${id}`);
+  return p?.isDirect ? p : undefined;
+}
 
 let closingAll = false;
 export function disposePanels(): void {
@@ -257,12 +269,13 @@ class SessionPanel {
   }
 
   reveal() { this.panel.reveal(); }
+  get isDirect() { return !!this.direct && this.direct.state !== 'closed'; }
 
   dispose() {
     if (this.disposed) return;
     this.persistPending();
     this.disposed = true;
-    this.direct?.close();
+    void this.direct?.close();
     this.host.focusSession?.(this.p.id, this.session.id, false);
     panels.delete(this.key);
     if (placement() === 'grid' && !closingAll) arrangeSoon();
@@ -341,9 +354,9 @@ const readyRetry = setInterval(() => {
     if (freshSession) this.waitingForReply(freshSession);
     this.session = freshSession ?? this.host.session(this.p.id, this.session.id) ?? this.session;
     const s = this.session;
-    this.busyAt = s.busy ? s.busySince ?? this.turn?.since ?? this.busyAt ?? Date.now() : undefined;
     const d = this.direct;
     if (d) return this.postDirectState(s, d);
+    this.busyAt = s.busy ? s.busySince ?? this.turn?.since ?? this.busyAt ?? Date.now() : undefined;
     const { t, st } = this.sendStateOf(s);
     if (this.resumeNeedsReady && !t && (!this.restored || freshSession)) { this.resumeNeedsReady = false; this.resumeAt = 0; }
     // First-run setup can precede the live record. Do not type automatically once startup needs user attention.
@@ -417,6 +430,7 @@ const readyRetry = setInterval(() => {
   private async startDirect() {
     if (!this.p.direct || this.disposed) return;
     if (this.direct && this.direct.state !== 'closed') return this.postState(false);
+    await this.stopping;
     let fresh: SessionEntry | undefined;
     try { fresh = await this.host.fresh(this.p.id, this.session.id); } catch { return; }
     if (this.disposed) return;
@@ -426,15 +440,18 @@ const readyRetry = setInterval(() => {
     }
     const ctx: ProviderContext = { folders: [], setting: <T>(key: string) => vscode.workspace.getConfiguration('workspaceAgentSessions').get<T>(key),
       extensionPath: (id: string) => vscode.extensions.getExtension(id)?.extensionPath };
-    this.direct?.close();
+    if (this.direct) await this.direct.close();
+    if (this.disposed) return;
     this.direct = this.p.direct(this.session, ctx, () => { if (!this.disposed) { this.postState(false); this.schedule(); } });
     this.postState(false);
   }
 
+  /** Codex keeps the thread's lock until its process is gone: sends and reconnects wait for that (`stopping`). */
+  private stopping?: Promise<void>;
   private stopDirect() {
     const d = this.direct;
     this.direct = undefined;
-    d?.close();
+    if (d) this.stopping = d.close().finally(() => { this.stopping = undefined; });
     this.postState(false);
   }
 
@@ -444,15 +461,17 @@ const readyRetry = setInterval(() => {
     if (!d || d.state === 'closed') return this.reject(text);
     if (/^\s*[/!]/.test(text)) {
       this.reject(text);
-      void vscode.window.showInformationMessage('Slash and shell commands need the terminal. Use Switch to terminal, then send it again.');
+      void vscode.window.showInformationMessage('Slash and shell commands need the terminal. Use terminal instead, then send it again.');
       return;
     }
+    // Handed over before the reply: Codex can write the user line first, and only 'agent' bubbles are acknowledged.
     const pending = this.pending.find(x => x.status === 'held' && x.text === text);
+    if (pending) { pending.status = 'agent'; pending.submittedAt = Date.now(); }
     try {
       await d.send(text);
-      if (pending) { pending.status = 'agent'; pending.submittedAt = Date.now(); }
       this.postState(false);
     } catch (e) {
+      if (pending) pending.status = 'held';
       this.reject(text);
       void vscode.window.showInformationMessage('Not sent: ' + ((e as Error).message || this.p.name + ' did not accept the message.'));
     }
@@ -520,6 +539,7 @@ const readyRetry = setInterval(() => {
     this.pending.push({ id: crypto.randomBytes(8).toString('hex'), text, status: 'held', after: this.items.length });
     this.postState(false);
     if (this.direct) return this.sendDirect(text);
+    await this.stopping;   // "Use terminal instead" just now: Codex may still hold the thread for a moment
     let fresh: SessionEntry | undefined;
     try { fresh = await this.host.fresh(this.p.id, this.session.id); } catch {
       this.reject(text);

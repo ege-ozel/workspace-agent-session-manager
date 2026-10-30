@@ -236,7 +236,8 @@ export interface DirectSession {
   interrupt(): Promise<void>;
   /** Answers `ref`: an option index, a typed text, or undefined to decline / skip. False when `ref` is not open. */
   answer(ref: string, choice: number | string | undefined): boolean;
-  close(): void;
+  /** Resolves once the agent process is gone (it holds the session until then). */
+  close(): Promise<void>;
 }
 
 export interface Api {
