@@ -211,6 +211,8 @@ img.thumb { display: block; max-width: min(320px, 100%); max-height: 320px; bord
 @media (max-width: 380px) { #msg::placeholder { font-size: 11px; } }
 #msg:focus { outline: 1px solid var(--orange); outline-offset: -1px; }
 #send, #resume, #resumeReady { background: var(--btn); color: var(--btn-fg); border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+/* As tall as one line of the message box (line height + padding + border), so both line up at any text size. */
+#send { box-sizing: border-box; height: calc(var(--text-size) * 1.6 + 16px); flex: none; }
 #connect, #resumeTerminal { background: var(--raised); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 .shots { display: flex; flex-wrap: wrap; gap: 8px; }
 .shots[hidden] { display: none; }

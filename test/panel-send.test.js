@@ -94,10 +94,14 @@ test('appearance saves the requested theme, independent of the previous stored t
 test('text size persists valid choices and rejects invalid values', async () => {
   const { panel } = fixture();
   const writes = [];
-  panel.ctx = { globalState: { update: async (...args) => writes.push(args) } };
+  const store = {};
+  panel.key = 'claude:A';
+  panel.ctx = { globalState: { get: (k, d) => store[k] ?? d, update: async (k, v) => { store[k] = v; writes.push([k, v]); } } };
   for (const size of [11, 18, 22, 10, 23, 15.5, '18', null]) panel.onMessage({ type: 'fontSize', size });
   await Promise.resolve();
-  assert.deepEqual(writes, [['panelFontSize', 11], ['panelFontSize', 18], ['panelFontSize', 22]]);
+  // Per panel (by session key) only; invalid sizes write nothing.
+  assert.equal(writes.length, 3);
+  assert.equal(JSON.stringify(store.panelFontSizes), '{"claude:A":22}');
 });
 
 test('an explicitly connected live terminal sends the pending message on the first attempt', async () => {

@@ -40,7 +40,9 @@ export interface PanelHost {
 const panels = new Map<string, SessionPanel>();
 const THEME_KEY = 'panelTheme';
 const THEMES = ['editor', 'dark', 'terminal'] as const;
+/** Text size per panel (by session key). `FONT_KEY` = the old size shared by all panels, the start size until a panel picks its own. */
 const FONT_KEY = 'panelFontSize';
+const FONTS_KEY = 'panelFontSizes';
 const PENDING_KEY = 'panelPending.';
 
 /** VS Code restores the editor groups and terminal visibility; reuse its panel without revealing it. */
@@ -212,7 +214,8 @@ const readyRetry = setInterval(() => {
 
   /** The panel's look: the editor's colours (default), a fixed dark design, or the terminal's background. One choice for all panels. */
   private theme = () => this.ctx.globalState.get<string>(THEME_KEY, 'editor');
-  private fontSize = () => Math.max(11, Math.min(22, this.ctx.globalState.get<number>(FONT_KEY, 14)));
+  private fontSize = () => Math.max(11, Math.min(22, this.ctx.globalState.get<Record<string, number>>(FONTS_KEY, {})[this.key]
+    ?? this.ctx.globalState.get<number>(FONT_KEY, 14)));
 
   private post(m: unknown) { if (!this.disposed) void this.panel.webview.postMessage(m); }
 
@@ -666,7 +669,13 @@ const readyRetry = setInterval(() => {
         break;
       case 'fontSize':
         if (Number.isInteger(m.size) && m.size >= 11 && m.size <= 22) {
-          void this.ctx.globalState.update(FONT_KEY, m.size).then(updatePanels);
+          // Only this panel: each one keeps its own size. Newest 200 kept.
+          const sizes = { ...this.ctx.globalState.get<Record<string, number>>(FONTS_KEY, {}) };
+          delete sizes[this.key];
+          sizes[this.key] = m.size;
+          const keep = Object.entries(sizes).slice(-200);
+          void this.ctx.globalState.update(FONTS_KEY, Object.fromEntries(keep))
+            .then(() => { if (!this.disposed) this.postState(false); });
         }
         break;
       case 'cancel': {

@@ -445,6 +445,7 @@
     return s;
   }
 
+  const chosen = { look: undefined, size: undefined };   // clicked, not yet echoed back by the host
   function onState(m) {
     commands = (m.commands || []).filter(c => typeof c.command === 'string' && typeof c.detail === 'string');
     paintCommands();
@@ -474,17 +475,30 @@
     term.onclick = () => vscode.postMessage({ type: 'terminal' });
     seg.append(term);
     const bg = el('button', 'bgtoggle', '◐');
-    const NEXT = { editor: 'dark', dark: 'terminal', terminal: 'editor' }, NAME = { editor: 'VS Code editor', terminal: 'terminal background', dark: 'dark design' };
-    let theme = NAME[m.theme] ? m.theme : 'editor';
+    const LOOKS = ['editor', 'dark', 'terminal'], NAME = { editor: 'VS Code editor', terminal: 'terminal background', dark: 'dark design' };
+    // A state message sent before the host saved a click must not undo it.
+    if (chosen.look === m.theme) chosen.look = undefined;
+    let theme = chosen.look || (NAME[m.theme] ? m.theme : 'editor');
+    const setLook = t => { document.body.classList.toggle('term', t === 'terminal'); document.body.classList.toggle('dark', t === 'dark'); };
     const paintTheme = () => {
-      bg.title = `Look: ${NAME[theme]} (click: ${NAME[NEXT[theme]]})`;
+      bg.title = `Look: ${NAME[theme]} (click for the next look)`;
       bg.setAttribute('aria-label', bg.title);
-      document.body.classList.toggle('term', theme === 'terminal');
-      document.body.classList.toggle('dark', theme === 'dark');
+      setLook(theme);
     };
-    bg.onclick = () => { theme = NEXT[theme]; paintTheme(); vscode.postMessage({ type: 'bg', theme }); };
+    // Under a dark VS Code theme the editor look and the dark design share a background: skip a look that would show
+    // no change, so every click changes something. Measured on click only (each measure restyles the page).
+    const nextLook = () => {
+      const bgOf = t => { setLook(t); return getComputedStyle(document.body).backgroundColor; };
+      const now = bgOf(theme), at = LOOKS.indexOf(theme);
+      let pick = LOOKS[(at + 1) % 3];
+      for (let k = 1; k < 3; k++) { const t = LOOKS[(at + k) % 3]; if (bgOf(t) !== now) { pick = t; break; } }
+      setLook(theme);
+      return pick;
+    };
+    bg.onclick = () => { theme = chosen.look = nextLook(); paintTheme(); vscode.postMessage({ type: 'bg', theme }); };
     paintTheme();
-    let fontSize = Number.isInteger(m.fontSize) ? Math.max(11, Math.min(22, m.fontSize)) : 14;
+    if (chosen.size === m.fontSize) chosen.size = undefined;
+    let fontSize = chosen.size || (Number.isInteger(m.fontSize) ? Math.max(11, Math.min(22, m.fontSize)) : 14);
     const zoom = el('span', 'textzoom');
     zoom.setAttribute('role', 'group');
     zoom.setAttribute('aria-label', 'Text size');
@@ -498,7 +512,7 @@
       reset.setAttribute('aria-label', reset.title);
       grow();
     };
-    const resizeText = size => { fontSize = size; paintSize(); vscode.postMessage({ type: 'fontSize', size }); };
+    const resizeText = size => { fontSize = chosen.size = size; paintSize(); vscode.postMessage({ type: 'fontSize', size }); };
     smaller.title = 'Decrease text size';
     smaller.setAttribute('aria-label', smaller.title);
     larger.title = 'Increase text size';
