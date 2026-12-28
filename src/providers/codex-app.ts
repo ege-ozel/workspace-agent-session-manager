@@ -66,6 +66,7 @@ export class CodexApp implements DirectSession {
 
   private end(error?: string) {
     if (this.state === 'closed') return;
+    if (this.state === 'starting' && !this.closing) this.proc?.stdin?.end();
     this.state = 'closed';
     if (error) this.error = error;
     this.queue = [];
@@ -85,6 +86,7 @@ export class CodexApp implements DirectSession {
   }
 
   private data(d: string) {
+    if (this.state === 'closed') return;
     this.buf += d;
     let i: number;
     while ((i = this.buf.indexOf('\n')) >= 0) {
@@ -162,7 +164,12 @@ export class CodexApp implements DirectSession {
     await this.ready;
     const input = [{ type: 'text', text, text_elements: [] }];
     if (this.turnId) {
-      try { await this.call('turn/steer', { threadId: this.thread, input, expectedTurnId: this.turnId }); return; } catch { /* turn just ended */ }
+      const expectedTurnId = this.turnId;
+      try { await this.call('turn/steer', { threadId: this.thread, input, expectedTurnId }); return; }
+      catch (e) {
+        // A refusal alone does not mean the old turn finished.
+        if (this.lastDone !== expectedTurnId || this.turnId) throw e;
+      }
     }
     const r = await this.call('turn/start', { threadId: this.thread, input });
     // The same stdout chunk can already have ended this turn (a usage limit ends it at once).

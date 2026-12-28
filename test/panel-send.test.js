@@ -473,3 +473,69 @@ test('restored native-confirmation state waits for terminal recovery before clea
   assert.equal(panel.resumeNeedsReady, false);
   assert.equal(posts.at(-1).canResume, true);
 });
+
+function questionFixture() {
+  const f = fixture();
+  f.panel.p.id = 'claude';
+  f.s.waitingFor = 'input needed';
+  f.panel.p.answerKeys = () => ['\x1b[B', '\r'];
+  f.panel.items = [{ kind: 'tool', name: 'AskUserQuestion', detail: JSON.stringify({
+    questions: [{ question: 'Pick', options: [{ label: 'one' }, { label: 'two' }] }],
+  }) }];
+  return f;
+}
+
+test('a changed terminal stops the answer before Enter', async () => {
+  const { panel, host, writes, posts } = questionFixture();
+  host.terminalSessionId = () => writes.length ? 'B' : 'A';
+  await panel.answer(0, 1);
+  assert.deepEqual(writes, [['\x1b[B', false]]);
+  assert.ok(posts.some(m => m.type === 'answerRefused'));
+});
+
+test('a permission prompt cannot accept an old question answer', async () => {
+  const { panel, s, writes } = questionFixture();
+  s.waitingFor = 'sandbox request';
+  await panel.answer(0, 0);
+  assert.deepEqual(writes, []);
+});
+
+test('cancel removes only the selected copy of a held message', async () => {
+  const { panel, s } = fixture();
+  s.waitingFor = 'permission';
+  await panel.send('same');
+  await panel.send('other');
+  await panel.send('same');
+  const first = panel.pending[0].id;
+  panel.onMessage({ type: 'cancel', id: panel.pending[2].id });
+  assert.deepEqual(panel.queue, ['same', 'other']);
+  assert.equal(panel.pending[0].id, first);
+});
+
+test('disconnect during a direct send leaves an unconfirmed message', async () => {
+  const { panel, posts } = fixture();
+  panel.pending = [{ text: 'once', status: 'held', after: 0 }];
+  panel.direct = { state: 'busy', async send() {
+    this.state = 'closed';
+    throw new Error('connection lost');
+  } };
+  await panel.sendDirect('once');
+  assert.equal(panel.pending[0]?.status, 'unconfirmed');
+  assert.equal(posts.some(m => m.type === 'rejected'), false);
+});
+
+test('a failed direct connection finishes closing before reconnect', async () => {
+  const { panel } = fixture();
+  let closed = false;
+  panel.direct = { state: 'closed', async close() { closed = true; } };
+  panel.startDirect = async () => { assert.ok(closed); };
+  await panel.sendDirect('retry');
+  assert.ok(closed);
+});
+
+test('a changed prompt stops the answer before Enter', async () => {
+  const { panel, host, s, writes } = questionFixture();
+  host.fresh = async () => ({ ...s, waitingFor: writes.length ? 'sandbox request' : 'input needed' });
+  await panel.answer(0, 1);
+  assert.deepEqual(writes, [['\x1b[B', false]]);
+});

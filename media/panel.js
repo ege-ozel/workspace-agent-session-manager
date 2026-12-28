@@ -433,7 +433,7 @@
 
   function onItems(m) {
     scroll.update(() => {
-      if (m.reset) { list.replaceChildren(); holders.clear(); changeNodes.clear(); }
+      if (m.reset) { io.disconnect(); list.replaceChildren(); holders.clear(); changeNodes.clear(); }
       const frag = document.createDocumentFragment();
       for (const v of m.items) {
         const node = render(v);

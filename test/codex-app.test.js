@@ -7,6 +7,34 @@ const path = require('path');
 const { CodexApp } = require('../out/providers/codex-app');
 
 const fake = path.join(__dirname, 'fixtures', 'fake-app-server.js');
+
+test('late approvals cannot reopen a closed connection', () => {
+  const app = Object.assign(Object.create(CodexApp.prototype), { state: 'closed', thread: 'thread-1', buf: '', queue: [], changed() {} });
+  app.data(JSON.stringify({ id: 1, method: 'item/commandExecution/requestApproval', params: { command: 'echo hi' } }) + '\n');
+  assert.strictEqual(app.request, undefined);
+});
+
+test('failed startup closes the server input', () => {
+  let closed = false;
+  const app = Object.assign(Object.create(CodexApp.prototype), {
+    state: 'starting', calls: new Map(), changed() {}, proc: { stdin: { end() { closed = true; } } },
+  });
+  app.end('resume failed');
+  assert.ok(closed);
+});
+
+test('a rejected steer does not start a second turn while the first is active', async () => {
+  const methods = [];
+  const app = Object.assign(Object.create(CodexApp.prototype), {
+    state: 'busy', turnId: 'one', ready: Promise.resolve(),
+    async call(method) {
+      methods.push(method);
+      if (method === 'turn/steer') throw new Error('turn is not steerable');
+    },
+  });
+  await assert.rejects(app.send('once'), /not steerable/);
+  assert.deepStrictEqual(methods, ['turn/steer']);
+});
 const until = async (f, ms = 5000) => {
   for (const end = Date.now() + ms; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 10)); }
   throw Error('timed out');

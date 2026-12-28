@@ -4,6 +4,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+test('reset releases image placeholders from the previous batch', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../media/panel.js'), 'utf8');
+  const body = source.slice(source.indexOf('function onItems(m)'), source.indexOf('  // A session started from here'));
+  const observed = new Set([{}]);
+  const onItems = vm.runInNewContext(body + '\nonItems', {
+    scroll: { update: fn => fn() },
+    io: { disconnect: () => observed.clear(), unobserve: node => observed.delete(node) },
+    holders: new Map([[0, [...observed][0]]]), changeNodes: new Map(),
+    list: { replaceChildren() {}, append() {}, children: [], querySelector() {} },
+    earlier: {}, document: { createDocumentFragment() {} }, el() {}, emptyText() {},
+    schedulePins() {}, scheduleLast() {},
+  });
+  onItems({ reset: true, items: [] });
+  assert.equal(observed.size, 0);
+});
+
 function fixture() {
   let resized, scrolled, top = 0;
   const observed = [];

@@ -4,6 +4,11 @@ const { renderMarkdown } = require('../out/panel/markdown');
 
 const count = (s, re) => (s.match(re) || []).length;
 
+test('deep quotes render without overflowing the stack', () => {
+  const h = renderMarkdown('>'.repeat(5000) + ' <img>');
+  assert.ok(h.includes('&lt;img&gt;'));
+});
+
 test('escapes html', () => {
   const h = renderMarkdown('<img src=x onerror=alert(1)>');
   assert.ok(h.includes('&lt;img'));

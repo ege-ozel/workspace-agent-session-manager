@@ -393,7 +393,7 @@ function resultItems(b: any, image: (r: RawImage) => ChatItem): ChatItem[] {
   for (const c of Array.isArray(b.content) ? b.content : []) {
     const img = imageOf(c);
     if (img) out.push(image(img));
-    else if (c?.type === 'text' && c.text) {
+    else if (c?.type === 'text' && typeof c.text === 'string' && c.text) {
       if (text) text.text += '\n' + c.text;
       else {
         const r: Extract<ChatItem, { kind: 'toolResult' }> = { kind: 'toolResult', text: c.text };

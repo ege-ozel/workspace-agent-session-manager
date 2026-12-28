@@ -7,7 +7,11 @@ const path = require('path');
 // Before the providers are loaded, so they never look at the real folders.
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'list-cache-'));
 process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude');
-process.env.CODEX_HOME = path.join(root, 'codex');
+const codexHome = path.join(root, 'codex');
+process.env.CODEX_HOME = codexHome;
+// With --test-isolation=none an earlier suite may have loaded these with another fixture directory.
+delete require.cache[require.resolve('../out/providers/claude')];
+delete require.cache[require.resolve('../out/providers/codex')];
 const { listClaudeSessions, claudeListCache } = require('../out/providers/claude');
 const { listCodexSessions, codexListCache } = require('../out/providers/codex');
 
@@ -90,7 +94,7 @@ test('claude: the entry of a deleted file is dropped', () => {
 });
 
 // ---- Codex ----------------------------------------------------------------
-const day = path.join(process.env.CODEX_HOME, 'sessions', '2026', '10', '27');
+const day = path.join(codexHome, 'sessions', '2026', '10', '27');
 fs.mkdirSync(day, { recursive: true });
 const xfile = n => path.join(day, `rollout-2026-10-27T09-0${n}-00-${ID(n)}.jsonl`);
 const meta = n => j({ type: 'session_meta', payload: { id: ID(n), cwd: root } });
@@ -112,7 +116,7 @@ test('codex: an unchanged rollout is not read again; a changed one is', () => {
 
 test('codex: a rename shows at once, without reading the rollout', () => {
   const before = codexListCache.computes;
-  fs.appendFileSync(path.join(process.env.CODEX_HOME, 'session_index.jsonl'), j({ id: ID(1), thread_name: 'Renamed' }));
+  fs.appendFileSync(path.join(codexHome, 'session_index.jsonl'), j({ id: ID(1), thread_name: 'Renamed' }));
   assert.strictEqual(xlist().find(s => s.id === ID(1)).title, 'Renamed');
   assert.strictEqual(codexListCache.computes, before);
 });

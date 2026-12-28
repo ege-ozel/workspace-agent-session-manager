@@ -15,6 +15,11 @@ const ask = (questions, id = 'toolu_q') => J({ type: 'assistant', message: { id:
 const colour = { question: 'Which colour?', header: 'Colour', multiSelect: false,
   options: [{ label: 'Red', description: 'Warm' }, { label: 'Green' }, { label: 'Blue' }] };
 
+test('missing options cannot shift the selected terminal row', () => {
+  const q = openQuestion(claudeItems([ask([{ ...colour, options: [null, ...colour.options] }])]));
+  assert.equal(q.pickable, false);
+});
+
 test('an unanswered AskUserQuestion is the open question; one single choice is pickable', () => {
   const items = claudeItems([J({ type: 'user', message: { role: 'user', content: 'ask me' } }), ask([colour])]);
   const tool = items.find(i => i.kind === 'tool');
