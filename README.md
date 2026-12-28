@@ -1,5 +1,7 @@
 # Workspace Agent Session Manager
 
+> **No longer actively developed.** The extension works and stays available, but no new features are planned. A later change in how Claude Code or Codex stores its files may break parts of it.
+
 Every AI coding agent session of your workspace in one place, grouped by repo, with how much context, 5-hour and weekly allowance it has used. Built in: **Claude Code** and **OpenAI Codex**. Other agents can be added by other extensions.
 
 - **Every folder of a multi-root workspace.** The Claude Code panel starts and lists sessions of the first folder only; here each repo gets its own sessions, and new ones start in the right folder.
