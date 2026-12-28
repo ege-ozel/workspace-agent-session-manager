@@ -1,6 +1,6 @@
 # Workspace Agent Session Manager
 
-> **No longer actively developed.** The extension works and stays available, but no new features are planned. A later change in how Claude Code or Codex stores its files may break parts of it.
+> **Feature complete.** The extension is maintained: bugs and changes in the agents' files are fixed, but no large new features are planned.
 
 Every AI coding agent session of your workspace in one place, grouped by repo, with how much context, 5-hour and weekly allowance it has used. Built in: **Claude Code** and **OpenAI Codex**. Other agents can be added by other extensions.
 
@@ -102,6 +102,8 @@ The Claude Code panel only starts and lists sessions of the **first** workspace 
 
 ## Panel view
 
+![Four sessions of Claude and Codex open side by side as panels, with the Usage and Projects views in the side bar](images/screenshots/panel.png)
+
 Open panel tabs and their text drafts are restored after Reload Window, using VS Code's saved editor layout.
 Restoring a panel does not reveal a terminal or resume an agent. Recorded Codex file changes and Claude Edit/Write
 requests show their code in expanded, collapsible blocks with numbered lines and local Highlight.js syntax colours; added and removed lines have distinct backgrounds. Code appears as it is recorded in the transcript, rather than as a simulated typing animation. Expanded details have a left guide line and a Close button; the heading or Escape also collapses them.
@@ -173,7 +175,7 @@ While an agent terminal started from here is active, its toolbar gets buttons fo
   - *Live Claude limits*: Claude Code's `statusLine` setting and `~/.claude/agent-sessions/`, see above.
   - *Claude limits from /usage*: `~/.claude/agent-sessions/usage-pasted.json` (the numbers you confirmed). The clipboard is read only when you run that command.
 - **Open sessions are never deleted, archived or moved** (the agent would keep writing to them). Close the tab or quit Codex first.
-- **Runs** the agents' CLIs, in terminals you start from here. It closes only terminals it started itself, and the Panel's message box types only into those.
+- **Runs** the agents' CLIs in terminals you start from here or through Codex's app-server. It closes only terminals it started itself. The Panel's message box can also type into a live Claude Code session in your shell when it identifies the terminal.
 - **Lists processes** (process id and parent id only, via `Get-CimInstance Win32_Process` on Windows, `ps` elsewhere) once per new Claude Code process, to find which terminal it runs in.
 
 ## Known limitations

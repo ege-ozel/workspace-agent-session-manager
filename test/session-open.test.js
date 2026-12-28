@@ -4,6 +4,18 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { preferredView } = require('../out/panel/preference');
 const source = fs.readFileSync(require.resolve('../out/extension'), 'utf8');
+
+test('the palette hides the row-only terminal restart command', () => {
+  const menus = require('../package.json').contributes.menus;
+  const command = 'workspaceAgentSessions.restartSession';
+  assert.ok(menus['view/item/context'].some(m => m.command === command));
+  assert.ok(menus.commandPalette.some(m => m.command === command && m.when === 'false'));
+});
+
+test('README includes shell-hosted Claude in panel delivery', () => {
+  const readme = fs.readFileSync(require.resolve('../README.md'), 'utf8');
+  assert.match(readme, /message box[^\n]+Claude[^\n]+shell/i);
+});
 const start = source.indexOf('async function openConversation('), end = source.indexOf('\nconst BAR =', start);
 assert.ok(start >= 0 && end > start);
 
@@ -57,4 +69,11 @@ test('a session its panel runs without a terminal is not resumed in a terminal a
   const f = fixture(); f.choose('terminal'); f.hold();
   await f.scope.open(f.e, f.s, true);
   assert.deepEqual(JSON.parse(JSON.stringify(f.calls)).slice(1), [['reveal panel'], ['info']]);
+});
+
+test('the default context windows cover the current Claude models', () => {
+  const windows = require('../package.json').contributes.configuration.properties['workspaceAgentSessions.claudeContextWindows'].default;
+  for (const model of ['claude-haiku-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2']) {
+    assert.equal(windows[Object.keys(windows).filter(k => model.startsWith(k)).sort((a, b) => b.length - a.length)[0]], 1_000_000, model);
+  }
 });

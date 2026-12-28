@@ -381,6 +381,13 @@ function blockItems(content: unknown, image: (r: RawImage) => ChatItem, text: (s
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 120);
 
+/** The command a shell was started for (`powershell.exe -NoProfile -Command X`, `bash -lc X`), else the whole line. */
+function shellCommand(command: string[]): string {
+  const last = command.length - 1;
+  return last > 1 && /(?:^|[\\/])(?:powershell|pwsh|cmd|bash|zsh|sh)(?:\.exe)?$/i.test(command[0]) && /^(?:-command|-l?c|\/c)$/i.test(command[last - 1])
+    ? command[last] : command.join(' ');
+}
+
 /** Function call arguments are a JSON string: a `command` array reads as a shell line, else the first text field. */
 function callSummary(args: unknown): string {
   const a = typeof args === 'string' ? parseJson(args) : undefined;
@@ -394,7 +401,7 @@ function questionItems(name: string, args: unknown): ChatItem[] | undefined {
   const input = typeof args === 'string' ? parseJson(args) : args;
   if (!Array.isArray(input?.questions)) return;
   return input.questions.flatMap((q: any): ChatItem[] => {
-    const title = typeof q.title === 'string' ? q.title : typeof q.question === 'string' ? q.question : '';
+    const title = typeof q?.title === 'string' ? q.title : typeof q?.question === 'string' ? q.question : '';
     if (!title) return [];
     const options = Array.isArray(q.options) ? q.options.map((o: any, i: number) => {
       const label = typeof o === 'string' ? o : typeof o?.label === 'string' ? o.label : '';
@@ -446,7 +453,7 @@ export function codexItems(lines: string[], at?: { file: string; offsets: number
       } else if (p?.type === 'item_completed' && item?.type === 'CommandExecution') {
         const command = typeof item.command === 'string' ? item.command : Array.isArray(item.command) ? item.command.join(' ') : '';
         const status = typeof item.exit_code === 'number' ? `exit ${item.exit_code}` : String(item.status ?? '');
-        out.push({ kind: 'note', title: `Ran ${oneLine(command)}${status ? ` · ${status}` : ''}`,
+        out.push({ kind: 'note', title: `Ran ${oneLine(Array.isArray(item.command) ? shellCommand(item.command.map(String)) : command)}${status ? ` · ${status}` : ''}`,
           text: [command, typeof item.aggregated_output === 'string' ? item.aggregated_output : ''].filter(Boolean).join('\n\n') });
       } else if (p?.type === 'task_complete') {
         out.push(completedTurn(p.duration_ms, toMs(p.completed_at) ?? j.timestamp));

@@ -5,11 +5,18 @@ const os = require('os');
 const path = require('path');
 
 // Before the provider is loaded, so it never looks at the real ~/.codex.
-process.env.CODEX_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-test-'));
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-test-'));
+process.env.CODEX_HOME = home;
 const { codex, codexItems } = require('../out/providers/codex');
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'codex.jsonl');
 const items = () => codexItems(fs.readFileSync(FIXTURE, 'utf8').split(/\r?\n/).filter(Boolean));
+
+test('a null question does not block the rest of the rollout', () => {
+  const call = JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'request_user_input',
+    arguments: JSON.stringify({ questions: [null, { question: 'Still here?' }] }) } });
+  assert.deepEqual(codexItems([call]).map(i => i.text), ['Still here?']);
+});
 
 test('items in order', () => {
   assert.deepStrictEqual(items().map(i => i.kind), ['image', 'user', 'tool', 'toolResult', 'image', 'tool', 'toolResult', 'note', 'note', 'assistant', 'note']);
@@ -66,7 +73,7 @@ test('readTranscript reads a rollout file', async () => {
 
 const { readLines } = require('../out/transcript');
 const tmpFile = (name, content) => {
-  const f = path.join(process.env.CODEX_HOME, name);
+  const f = path.join(home, name);
   fs.writeFileSync(f, content);
   return f;
 };
@@ -97,7 +104,7 @@ test('load finds the n-th image of one output, and survives appended lines', asy
 });
 
 test('a rollout that does not exist yet reads as empty, then fills in from `next` once it appears', async () => {
-  const f = path.join(process.env.CODEX_HOME, 'later.jsonl');
+  const f = path.join(home, 'later.jsonl');
   const none = await codex.readTranscript(f, 0);
   assert.deepStrictEqual(none, { items: [], next: 0 });
   const line = JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hello' }] } }) + '\n';
@@ -165,6 +172,15 @@ test('completed commands retain full command, output and exit status', () => {
   assert.match(result[0].title, /^Ran Get-Content CLAUDE.md/);
   assert.match(result[0].title, /exit 0/);
   assert.equal(result[0].text, 'Get-Content CLAUDE.md\n\n@AGENTS.md');
+});
+test('a command run through a shell is titled by the command, not the path of the shell', () => {
+  const title = command => codexItems([JSON.stringify({ type: 'event_msg', payload: {
+    type: 'item_completed', item: { type: 'CommandExecution', command, exit_code: 0 } } })])[0].title;
+  const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  assert.equal(title([ps, '-Command', 'git status --short']), 'Ran git status --short · exit 0');
+  assert.equal(title([ps, '-NoProfile', '-Command', 'npm test']), 'Ran npm test · exit 0');
+  assert.equal(title(['/bin/bash', '-lc', 'ls -la']), 'Ran ls -la · exit 0');
+  assert.equal(title(['git', 'log', '-c', 'x']), 'Ran git log -c x · exit 0');
 });
 test('turn completion uses recorded duration and also works in its own incremental batch', () => {
   const result = codexItems([JSON.stringify({ type: 'event_msg', timestamp: '2026-10-28T12:39:19Z',

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.32.0
 
 - Panel: `panelPlacement: below` stacks panels top to bottom, each new one in an even row under the panel you are in. Opening a session whose panel tab was not shown since a reload no longer opens it twice. `panelPlacement: grid` and *Arrange Panels in a Grid*: panels side by side and below, up to 3 per row (6 = 2 × 3).
 - Panel (experimental): *Continue without terminal* for a closed Codex session. The panel drives Codex through its own `codex app-server` (one process per panel, closed with it): send, add to the running turn, interrupt, and answer Codex's approvals and questions from the card. Errors (usage limit, ...) show under the message box.
@@ -23,6 +23,11 @@
 - Panel: each panel keeps its own text size (− / + changed every panel). The look button skips a look with the same background (under a dark VS Code theme the editor look and the dark design looked alike, so one click seemed to do nothing). The Send button is as tall as the message box.
 - Panel: the orange glow when a question starts only fades in and out (it repainted the whole panel on every frame).
 - Panel: an edit or write request shows as *(requested)* until its result is recorded; held messages survive closing the panel; first-run setup screens hold the first message.
+- Fixed: a click on an answer could reach another terminal or a permission prompt when the question changed at that moment. The panel now checks before every key.
+- Fixed: a message sent while a direct Codex connection dropped went back to the message box although Codex may have received it; it is now marked unconfirmed. Codex refusing an addition to a running turn no longer starts a second turn.
+- Fixed: cancelling one of two identical waiting messages removed the wrong one; waiting messages could be hidden after a reload; a second panel with the same title opened twice.
+- Fixed: context use was missing for Claude Haiku 5.5. Codex commands are titled by the command, not by the path of the shell that ran them.
+- Fixed: unusual tool output, empty questions and very deep quotes no longer break a panel; pictures of an earlier batch are released.
 
 ## 0.31.9
 

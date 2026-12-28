@@ -137,7 +137,10 @@ export function openQuestion(items: ChatItem[]): OpenQuestion | undefined {
       return question && options.length ? [{ question, ...(str(q?.header) ? { header: str(q.header) } : {}), multiSelect: !!q?.multiSelect, options }] : [];
     });
     if (!questions.length) return undefined;
-    return { ref: i, questions, pickable: questions.length === 1 && !questions[0].multiSelect };
+    // Dropping an invalid question or option would change the terminal row number.
+    const pickable = input.questions.length === 1 && questions.length === 1 && !questions[0].multiSelect
+      && questions[0].options.length === input.questions[0].options.length;
+    return { ref: i, questions, pickable };
   }
   return undefined;
 }

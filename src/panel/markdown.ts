@@ -22,7 +22,7 @@ const isTable = (lines: string[], i: number) =>
 const isBlockStart = (lines: string[], i: number) =>
   FENCE.test(lines[i]) || HEADING.test(lines[i]) || HR.test(lines[i]) || QUOTE.test(lines[i]) || ITEM.test(lines[i]) || isTable(lines, i);
 
-function blocks(lines: string[]): string {
+function blocks(lines: string[], depth = 0): string {
   const out: string[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -49,7 +49,8 @@ function blocks(lines: string[]): string {
     } else if (QUOTE.test(l)) {
       const q: string[] = [];
       for (; i < lines.length && QUOTE.test(lines[i]); i++) q.push(lines[i].replace(/^\s*> ?/, ''));
-      out.push(`<blockquote>${blocks(q)}</blockquote>`);
+      // Keep the remaining markers as text for pathological nesting.
+      out.push(`<blockquote>${depth < 64 ? blocks(q, depth + 1) : q.map(escapeHtml).join('<br>')}</blockquote>`);
     } else if (ITEM.test(l)) {
       i = list(lines, i, out);
     } else if (isTable(lines, i)) {

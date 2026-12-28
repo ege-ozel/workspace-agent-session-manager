@@ -86,12 +86,17 @@ const ourTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputWebview && t
  * After a reload VS Code restores a background panel only when it is first shown, and until then it cannot be moved.
  * Show each such tab once (its group, then its index) and wait for the restore to register it.
  */
-const unrestorable = new Set<string>();
+const unrestorable = new WeakSet<vscode.Tab>();
 const bare = (label: string) => label.replace(/^● /, '');
 async function restoreHidden(match: (label: string) => boolean = () => true): Promise<void> {
-  const known = new Set([...panels.values()].map(p => bare(p.panel.title)));
-  const hidden = vscode.window.tabGroups.all.flatMap(g => g.tabs)
-    .filter(t => ourTab(t) && !known.has(bare(t.label)) && !unrestorable.has(t.label) && match(bare(t.label)));
+  const known = [...panels.values()].map(p => bare(p.panel.title));
+  const tabs = vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(ourTab);
+  const hidden = tabs.filter(t => {
+    const label = bare(t.label);
+    if (unrestorable.has(t) || !match(label)) return false;
+    const count = known.filter(title => title === label).length;
+    return !count || (!t.isActive && tabs.filter(tab => bare(tab.label) === label).length > count);
+  });
   for (const t of hidden) {
     const g = vscode.window.tabGroups.all.indexOf(t.group);
     if (g < 0 || g >= GROUP_FOCUS.length) continue;
@@ -99,7 +104,7 @@ async function restoreHidden(match: (label: string) => boolean = () => true): Pr
     await vscode.commands.executeCommand(`workbench.action.focus${GROUP_FOCUS[g]}EditorGroup`);
     await vscode.commands.executeCommand('workbench.action.openEditorAtIndex', t.group.tabs.indexOf(t));
     // A tab VS Code could not restore (its session is gone) never registers: do not wait on it again.
-    if (!await waitFor(() => panels.size > before || undefined, { every: 50, timeout: 3000 })) { unrestorable.add(t.label); continue; }
+    if (!await waitFor(() => panels.size > before || undefined, { every: 50, timeout: 3000 })) { unrestorable.add(t); continue; }
     await pin();
   }
 }
@@ -236,7 +241,7 @@ class SessionPanel {
   constructor(private readonly key: string, private readonly host: PanelHost, private readonly p: Provider, s: SessionEntry, private readonly ctx: vscode.ExtensionContext, restored?: vscode.WebviewPanel, pending?: unknown, resumeNeedsReady = false) {
     this.restored = !!restored;
     this.resumeNeedsReady = resumeNeedsReady;
-    this.pending = restoreDeliveries(pending ?? ctx.workspaceState?.get(PENDING_KEY + key));
+    this.pending = restoreDeliveries(ctx.workspaceState?.get(PENDING_KEY + key) ?? pending);
     this.session = s;
     const media = vscode.Uri.joinPath(ctx.extensionUri, 'media');
     this.panel = restored ?? vscode.window.createWebviewPanel('workspaceAgentSessions.sessionPanel', s.title, panelColumn(),
@@ -456,7 +461,11 @@ const readyRetry = setInterval(() => {
   }
 
   private async sendDirect(text: string) {
-    if (this.direct?.state === 'closed') { this.direct = undefined; await this.startDirect(); }
+    if (this.direct?.state === 'closed') {
+      this.stopDirect();
+      await this.stopping;
+      await this.startDirect();
+    }
     const d = this.direct;
     if (!d || d.state === 'closed') return this.reject(text);
     if (/^\s*[/!]/.test(text)) {
@@ -471,6 +480,10 @@ const readyRetry = setInterval(() => {
       await d.send(text);
       this.postState(false);
     } catch (e) {
+      if (this.direct !== d || this.direct?.state === 'closed') {
+        this.pending = checkDeliveries(this.pending, false);
+        return this.postState(false);
+      }
       if (pending) pending.status = 'held';
       this.reject(text);
       void vscode.window.showInformationMessage('Not sent: ' + ((e as Error).message || this.p.name + ' did not accept the message.'));
@@ -665,20 +678,33 @@ const readyRetry = setInterval(() => {
     }
     this.typing = true;
     try {
-      const fresh = await this.host.fresh(this.p.id, this.session.id);
+      let fresh = await this.host.fresh(this.p.id, this.session.id);
       const q = openQuestion(this.items);
       const { t, st } = this.sendStateOf(fresh);
       const n = q?.pickable ? q.questions[0].options.length : 0;
       const text = typeof typed === 'string' ? terminalText(typed.replace(/\s+/g, ' ').trim()) : '';
       const ok = cancel ? !!q && !!this.p.interruptInput
         : Number.isInteger(row) && (row as number) >= 0 && (row as number) <= n + 1 && (row !== n || !!text) && n > 0;
-      if (!fresh?.live || !fresh.waitingFor || !t || !st.canSend || q?.ref !== ref || !ok || this.disposed) {
+      if (!fresh?.live || !fresh.waitingFor || !t || !st.canSend || q?.ref !== ref || !ok || this.disposed
+        || (this.p.id === 'claude' && fresh.waitingFor !== 'input needed')) {
         this.post({ type: 'answerRefused', text: 'The question changed or is no longer open. Answer it in the terminal.' });
         return;
       }
       // One key per write with a gap: the menu reads each as its own keystroke.
       const seq = cancel ? [this.p.interruptInput!] : keys(row as number, row === n ? text : undefined);
-      for (const k of seq) { t.sendText(k, false); await new Promise(r => setTimeout(r, 80)); }
+      const waitingFor = fresh.waitingFor;
+      for (const [i, k] of seq.entries()) {
+        if (this.disposed || t.exitStatus || this.host.terminalSessionId(t) !== this.session.id
+          || !fresh?.live || fresh.waitingFor !== waitingFor || openQuestion(this.items)?.ref !== ref) {
+          this.post({ type: 'answerRefused', text: 'The question changed or is no longer open. Answer it in the terminal.' });
+          return;
+        }
+        t.sendText(k, false);
+        if (i + 1 < seq.length) {
+          await new Promise(r => setTimeout(r, 80));
+          fresh = await this.host.fresh(this.p.id, this.session.id);
+        }
+      }
     } catch {
       this.post({ type: 'answerRefused', text: 'Could not reach the terminal. Answer the question there.' });
     } finally {
@@ -892,10 +918,12 @@ const readyRetry = setInterval(() => {
       case 'cancel': {
         const pending = this.pending.find(d => d.id === m.id && d.status === 'held');
         if (!pending || this.typing || this.flushing) break;
-        const at = this.queue.indexOf(pending.text);
-        if (at < 0) break;
+        const at = this.pending.filter(d => d.status === 'held').indexOf(pending);
+        if (this.queue[at] !== pending.text) break;
         this.queue.splice(at, 1);
-        this.reject(pending.text);
+        this.pending.splice(this.pending.indexOf(pending), 1);
+        this.post({ type: 'rejected', text: pending.text });
+        this.postState(false);
         break;
       }
       case 'recover': {

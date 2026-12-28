@@ -18,6 +18,15 @@ const tmp = (name, content) => {
 };
 const fixtureLines = () => fs.readFileSync(FIXTURE, 'utf8').split(/\r?\n/).filter(Boolean);
 
+test('non-text tool blocks do not break the panel preview', () => {
+  const { toView } = require('../out/panel/view-model');
+  const line = JSON.stringify({ type: 'user', message: { content: [
+    { type: 'tool_result', content: [{ type: 'text', text: 42 }] },
+    { type: 'tool_result', content: [{ type: 'text', text: 'ok' }] },
+  ] } });
+  assert.equal(toView(claudeItems([line]), 0)[0].text, 'ok');
+});
+
 test('items in order', () => {
   const kinds = claudeItems(fixtureLines()).map(i => i.kind);
   assert.deepStrictEqual(kinds, ['user', 'assistant', 'tool', 'image', 'toolResult', 'user', 'image', 'tool', 'toolResult', 'assistant']);

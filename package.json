@@ -2,7 +2,7 @@
   "name": "workspace-agent-session-manager",
   "displayName": "Workspace Agent Session Manager",
   "description": "Claude Code and OpenAI Codex sessions of every workspace folder in one place (start, resume, rename, archive, delete), with their context, 5-hour and weekly usage. Local files only: no network, no telemetry.",
-  "version": "0.31.9",
+  "version": "0.32.0",
   "publisher": "egeozel",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -608,6 +608,10 @@
       ],
       "commandPalette": [
         {
+          "command": "workspaceAgentSessions.restartSession",
+          "when": "false"
+        },
+        {
           "command": "workspaceAgentSessions.openSessionPanel",
           "when": "false"
         },
@@ -733,6 +737,7 @@
             "claude-fable-5": 1000000,
             "claude-fable-5-1": 1000000,
             "claude-haiku-4-5": 200000,
+            "claude-haiku-5-5": 1000000,
             "claude-opus-4-6": 1000000,
             "claude-opus-4-7": 1000000,
             "claude-opus-4-8": 1000000,
@@ -763,15 +768,33 @@
         },
         "workspaceAgentSessions.codexRestartAfterReload": {
           "type": "string",
-          "enum": ["ask", "always", "never"],
-          "enumDescriptions": ["Ask once per window reload", "Restart idle ones at once, busy ones when their turn ends", "Leave them as they are"],
+          "enum": [
+            "ask",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Ask once per window reload",
+            "Restart idle ones at once, busy ones when their turn ends",
+            "Leave them as they are"
+          ],
           "default": "always",
           "markdownDescription": "Windows: after a window reload, VS Code does not restore the mouse mode of a Codex terminal, so mouse moves are typed into Codex as text (`[MC…`). Restart Codex terminals started by this extension on the same conversation."
         },
         "workspaceAgentSessions.panelPlacement": {
           "type": "string",
-          "enum": ["together", "beside", "below", "grid"],
-          "enumDescriptions": ["New panels open as tabs in the group that already holds a panel (drag a tab to split the editor area as you like)", "Every new panel opens in a new column to the right", "Panels stack top to bottom: every new panel opens in a new row under the panel you are in, and the rows share the height evenly", "Panels fill a grid, up to 3 side by side and rows below (6 panels = 2 rows of 3); the grid is rebuilt when a panel opens or closes"],
+          "enum": [
+            "together",
+            "beside",
+            "below",
+            "grid"
+          ],
+          "enumDescriptions": [
+            "New panels open as tabs in the group that already holds a panel (drag a tab to split the editor area as you like)",
+            "Every new panel opens in a new column to the right",
+            "Panels stack top to bottom: every new panel opens in a new row under the panel you are in, and the rows share the height evenly",
+            "Panels fill a grid, up to 3 side by side and rows below (6 panels = 2 rows of 3); the grid is rebuilt when a panel opens or closes"
+          ],
           "default": "together",
           "markdownDescription": "Where a new session Panel opens."
         },
